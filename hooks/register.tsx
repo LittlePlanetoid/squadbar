@@ -7,6 +7,7 @@ const lastReport = atom({ plugin: 'squadbar', key: 'lastReport' } as const, {})
 const clock = atom({ plugin: 'squadbar', key: 'clock' } as const, 0)
 const startedAt = atom({ plugin: 'squadbar', key: 'startedAt' } as const, {})
 const reportedAt = atom({ plugin: 'squadbar', key: 'reportedAt' } as const, {})
+const returned = atom({ plugin: 'squadbar', key: 'returned' } as const, {})
 
 // pending and idle have no color: drawn dim
 const COLOR: Record<string, string> = {
@@ -26,6 +27,17 @@ async function tick($: Parameters<typeof read>[0]) {
   return t
 }
 
+// an agent starts a round: the agent that reported last may have sent the work back to it; whether
+// it did (the starter's role comes earlier on the line) is decided when the line is drawn
+async function markReturn($: Parameters<typeof read>[0], by: string) {
+  const reports = await read($, reportedAt)
+  const last = Object.keys(reports).reduce<string | undefined>((x, id) => (!x || (reports[id] ?? 0) > (reports[x] ?? 0) ? id : x), undefined)
+  if (!last || last === by) return
+  const at = await tick($)
+  // marks since its last report add up: a helper spawned later must not hide the real return
+  await update($, returned, m => ({ ...m, [last]: { at, by: [...((m[last]?.at ?? 0) > (reports[last] ?? 0) ? m[last]?.by ?? [] : []), by] } }))
+}
+
 export const register: Register = on => {
   on('agent.spawn', async ($, e, next) => {
     const r = await next(e)
@@ -33,6 +45,7 @@ export const register: Register = on => {
       await update($, lastTool, m => ({ ...m, [r.agentId as string]: '' }))
       const t = await tick($)
       await update($, startedAt, m => ({ ...m, [r.agentId as string]: t }))
+      await markReturn($, r.agentId)
     }
     return r
   }).catch(($, e, next) => next(e)) // a failed state write never blocks the agent
@@ -52,7 +65,11 @@ export const register: Register = on => {
       await update($, lastTool, m => ({ ...m, [id]: e.tool }))
       // first tool call since its last report: the agent was resumed for a new round
       const [s, r] = [(await read($, startedAt))[id] ?? 0, (await read($, reportedAt))[id] ?? 0]
-      if (r > s) { const t = await tick($); await update($, startedAt, m => ({ ...m, [id]: t })) }
+      if (r > s) {
+        const t = await tick($)
+        await update($, startedAt, m => ({ ...m, [id]: t }))
+        await markReturn($, id)
+      }
     }
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -61,9 +78,10 @@ export const register: Register = on => {
     const tools = await read($, lastTool)
     const done = await read($, rounds)
     const ended = await read($, lastReport)
-    const started = await read($, startedAt)
+    const back = await read($, returned)
     const reported = await read($, reportedAt)
-    const all = await $.agent.list()
+    // start order: the list promises none, and roles, the latest agent of a role and "earlier" all rely on it
+    const all = [...await $.agent.list()].sort((a, b) => a.startTime - b.startTime)
     if (all.length === 0 || e.props.hasSurvey) return next(e)
 
     // one entry per role name: its latest agent, the round counted over every agent of that name
@@ -81,12 +99,15 @@ export const register: Register = on => {
       .forEach(a => { ordered.push([a, depth]); walk(a.id, depth + 1) })
     walk(undefined, 0)
 
-    // a passed role turns red when an earlier role (top level, in line order) started a round after
-    // its report: the work came back, e.g. dev resumed after the reviewer
-    const roots = ordered.filter(([, d]) => d === 0).map(([a]) => a)
-    const lastStart = (a: typeof all[number]) => Math.max(0, ...all.filter(b => nameOf(b) === nameOf(a)).map(b => started[b.id] ?? 0))
-    const sentBack = (a: typeof all[number]) =>
-      roots.slice(0, roots.indexOf(a)).some(x => lastStart(x) > (reported[a.id] ?? Infinity))
+    // work sent back: an agent (from) reported last before an earlier role (to, top level, in line order)
+    // started a round. The sender turns red, the roles in between go back to pending, until they run again
+    const roots = ordered.filter(([, d]) => d === 0).map(([a]) => nameOf(a))
+    const at = (id: string) => { const x = all.find(y => y.id === id); return x ? roots.indexOf(nameOf(x)) : -1 }
+    const returns = Object.entries(back).flatMap(([from, b]) => b.by.map(by => ({ from, to: at(by), at: b.at })))
+      .filter(r => r.to >= 0 && r.to < at(r.from))
+    const since = (a: typeof all[number]) => returns.filter(r => r.at > (reported[a.id] ?? 0))
+    const sentBack = (a: typeof all[number]) => since(a).some(r => r.from === a.id)
+    const between = (a: typeof all[number]) => since(a).some(r => r.to < at(a.id) && at(a.id) < at(r.from))
 
     const { Box, Text } = $.ui.resolve(e)
     return (
@@ -95,7 +116,7 @@ export const register: Register = on => {
           const isWorking = a.status === 'running'
           // an idle agent shows how its last round ended, by color and icon
           let state: keyof typeof ICON = a.status === 'idle' ? ended[a.id] ?? 'idle' : a.status
-          if (state === 'completed' && sentBack(a)) state = 'failed'
+          if (state === 'completed' && depth === 0) state = sentBack(a) ? 'failed' : between(a) ? 'pending' : state
           const color = COLOR[state]
           const tool = isWorking && tools[a.id] ? ` ${tools[a.id]}` : ''
           return (

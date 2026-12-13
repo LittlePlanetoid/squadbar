@@ -1,9 +1,9 @@
 import { expect, test } from 'claude-code/testing'
 
 type S = 'pending' | 'running' | 'idle' | 'completed' | 'failed'
-const agent = (id: string, name: string, status: S, parentId?: string) => ({
+const agent = (id: string, name: string, status: S, parentId?: string, startTime = 0) => ({
   id, name, description: name, type: 'general-purpose', status, kind: 'local_agent' as const, parentId,
-  taskStatus: 'running' as const, label: name, startTime: 0, cwd: '/', tokenCount: 0, tokenSamples: [], hasRow: true,
+  taskStatus: 'running' as const, label: name, startTime, cwd: '/', tokenCount: 0, tokenSamples: [], hasRow: true,
 })
 const PROPS = { hasSurvey: false, isCollapsed: false, isWorking: true, maxRows: 3, bodyColumns: 100, scroll: { offset: 0, bodyRows: 2 }, view: {} }
 const report = (agentId: string, status: 'completed' | 'failed' = 'completed') => ({ agentId, subagentType: 'general-purpose', provider: { plugin: 'engine', tier: 'core' as const }, status, text: '' })
@@ -42,7 +42,7 @@ test('one entry per role, round number only past round 1', async ($, on) => {
   expect(await lines()).toEqual(['✓ dev #2 green', '→ ✗ reviewer #3 red', '→ ✓ qa green'])
 })
 
-test('a role passed while an earlier one is still on its first round stays green, and green again once re-run', async ($, on) => {
+test('a role that passed while an earlier one still ran stays green: the earlier one resuming itself is no return', async ($, on) => {
   let list = [agent('d', 'dev', 'running'), agent('r', 'reviewer', 'idle')]
   on('agent.list', () => ({ value: list }))
   on('agent.report', (_, e) => ({ text: e.text }))
@@ -55,12 +55,52 @@ test('a role passed while an earlier one is still on its first round stays green
   await $.agent.report(report('r'))
   expect(await lines()).toEqual(['● dev Edit yellow', '→ ✓ reviewer green'])
 
-  // dev resumed after the reviewer's report: red; reviewer re-runs and passes: green
+  // dev reports after the reviewer, then resumes: dev sent nothing back to itself, the reviewer stays green
   await $.agent.report(report('d')); await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'd' }); await $.agent.report(report('d'))
   list = [agent('d', 'dev', 'idle'), agent('r', 'reviewer', 'idle')]
-  expect(await lines()).toEqual(['✓ dev #2 green', '→ ✗ reviewer red'])
+  expect(await lines()).toEqual(['✓ dev #2 green', '→ ✓ reviewer green'])
   await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'r' }); await $.agent.report(report('r'))
   expect(await lines()).toEqual(['✓ dev #2 green', '→ ✓ reviewer #2 green'])
+})
+
+test('the list out of start order: roles, the latest agent and red all follow start time', async ($, on) => {
+  // newest first, as a list may come: QA (started last) before Review, the re-run Review r2 before the old r
+  let list = [agent('q', 'qa', 'running', undefined, 4), agent('r2', 'reviewer', 'idle', undefined, 3),
+    agent('d', 'dev', 'idle', undefined, 1), agent('r', 'reviewer', 'idle', undefined, 2)]
+  on('agent.list', () => ({ value: list }))
+  on('agent.report', (_, e) => ({ text: e.text }))
+  on('tool.call', () => ({ result: {} }))
+  const lines = async () => {
+    const ui = await $.ui.mount({ plugin: 'squadbar', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+    const t = (await ui.findAll({ type: 'Text' })).map(x => `${x.text} ${x.props.color ?? 'dim'}`); await ui.unmount(); return t
+  }
+  // dev, reviewer r, dev sent back for round 2, a new reviewer r2 passes, then qa starts
+  await $.agent.report(report('d')); await $.agent.report(report('r'))
+  await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'd' }); await $.agent.report(report('d'))
+  await $.agent.report(report('r2'))
+  await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'q' })
+  expect(await lines()).toEqual(['✓ dev #2 green', '→ ✓ reviewer #2 green', '→ ● qa Read yellow'])
+})
+
+test('the role that sent the work back turns red, the roles in between go back to pending', async ($, on) => {
+  const list = [agent('d', 'dev', 'idle'), agent('r', 'reviewer', 'idle'), agent('q', 'qa', 'idle'), agent('p', 'publish', 'idle')]
+  on('agent.list', () => ({ value: list }))
+  on('agent.report', (_, e) => ({ text: e.text }))
+  on('tool.call', () => ({ result: {} }))
+  const lines = async () => {
+    const ui = await $.ui.mount({ plugin: 'squadbar', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+    const t = (await ui.findAll({ type: 'Text' })).map(x => `${x.text} ${x.props.color ?? 'dim'}`); await ui.unmount(); return t
+  }
+  // dev, reviewer and qa pass in turn; qa sends the work back: dev resumed
+  await $.agent.report(report('d')); await $.agent.report(report('r')); await $.agent.report(report('q'))
+  await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'd' }); await $.agent.report(report('d'))
+  expect(await lines()).toEqual(['✓ dev #2 green', '→ … reviewer dim', '→ ✗ qa red', '→ ○ publish dim'])
+
+  // reviewer runs again: green; then qa: green
+  await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'r' }); await $.agent.report(report('r'))
+  expect(await lines()).toEqual(['✓ dev #2 green', '→ ✓ reviewer #2 green', '→ ✗ qa red', '→ ○ publish dim'])
+  await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'q' }); await $.agent.report(report('q'))
+  expect(await lines()).toEqual(['✓ dev #2 green', '→ ✓ reviewer #2 green', '→ ✓ qa #2 green', '→ ○ publish dim'])
 })
 
 test('12 agents wrap whole onto more lines instead of squeezing', async ($, on) => {
