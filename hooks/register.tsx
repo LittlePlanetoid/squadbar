@@ -99,17 +99,15 @@ export const register: Register = on => {
       .forEach(a => { ordered.push([a, depth]); walk(a.id, depth + 1) })
     walk(undefined, 0)
 
-    // a passed role turns red when it sent the work back: the agent that reported last before an
-    // earlier role (top level, in line order) started a round, and it has not run again since
+    // work sent back: an agent (from) reported last before an earlier role (to, top level, in line order)
+    // started a round. The sender turns red, the roles in between go back to pending, until they run again
     const roots = ordered.filter(([, d]) => d === 0).map(([a]) => nameOf(a))
-    const sentBack = (a: typeof all[number]) => {
-      const b = back[a.id]
-      if (!b || b.at < (reported[a.id] ?? 0)) return false
-      return b.by.some(id => {
-        const x = all.find(y => y.id === id)
-        return !!x && roots.includes(nameOf(x)) && roots.indexOf(nameOf(x)) < roots.indexOf(nameOf(a))
-      })
-    }
+    const at = (id: string) => { const x = all.find(y => y.id === id); return x ? roots.indexOf(nameOf(x)) : -1 }
+    const returns = Object.entries(back).flatMap(([from, b]) => b.by.map(by => ({ from, to: at(by), at: b.at })))
+      .filter(r => r.to >= 0 && r.to < at(r.from))
+    const since = (a: typeof all[number]) => returns.filter(r => r.at > (reported[a.id] ?? 0))
+    const sentBack = (a: typeof all[number]) => since(a).some(r => r.from === a.id)
+    const between = (a: typeof all[number]) => since(a).some(r => r.to < at(a.id) && at(a.id) < at(r.from))
 
     const { Box, Text } = $.ui.resolve(e)
     return (
@@ -118,7 +116,7 @@ export const register: Register = on => {
           const isWorking = a.status === 'running'
           // an idle agent shows how its last round ended, by color and icon
           let state: keyof typeof ICON = a.status === 'idle' ? ended[a.id] ?? 'idle' : a.status
-          if (state === 'completed' && sentBack(a)) state = 'failed'
+          if (state === 'completed' && depth === 0) state = sentBack(a) ? 'failed' : between(a) ? 'pending' : state
           const color = COLOR[state]
           const tool = isWorking && tools[a.id] ? ` ${tools[a.id]}` : ''
           return (

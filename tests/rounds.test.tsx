@@ -82,8 +82,8 @@ test('the list out of start order: roles, the latest agent and red all follow st
   expect(await lines()).toEqual(['✓ dev #2 green', '→ ✓ reviewer #2 green', '→ ● qa Read yellow'])
 })
 
-test('only the role that sent the work back turns red', async ($, on) => {
-  const list = [agent('d', 'dev', 'idle'), agent('r', 'reviewer', 'idle'), agent('q', 'qa', 'idle')]
+test('the role that sent the work back turns red, the roles in between go back to pending', async ($, on) => {
+  const list = [agent('d', 'dev', 'idle'), agent('r', 'reviewer', 'idle'), agent('q', 'qa', 'idle'), agent('p', 'publish', 'idle')]
   on('agent.list', () => ({ value: list }))
   on('agent.report', (_, e) => ({ text: e.text }))
   on('tool.call', () => ({ result: {} }))
@@ -94,11 +94,13 @@ test('only the role that sent the work back turns red', async ($, on) => {
   // dev, reviewer and qa pass in turn; qa sends the work back: dev resumed
   await $.agent.report(report('d')); await $.agent.report(report('r')); await $.agent.report(report('q'))
   await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'd' }); await $.agent.report(report('d'))
-  expect(await lines()).toEqual(['✓ dev #2 green', '→ ✓ reviewer green', '→ ✗ qa red'])
+  expect(await lines()).toEqual(['✓ dev #2 green', '→ … reviewer dim', '→ ✗ qa red', '→ ○ publish dim'])
 
-  // qa runs again and passes: green
+  // reviewer runs again: green; then qa: green
+  await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'r' }); await $.agent.report(report('r'))
+  expect(await lines()).toEqual(['✓ dev #2 green', '→ ✓ reviewer #2 green', '→ ✗ qa red', '→ ○ publish dim'])
   await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'q' }); await $.agent.report(report('q'))
-  expect(await lines()).toEqual(['✓ dev #2 green', '→ ✓ reviewer green', '→ ✓ qa #2 green'])
+  expect(await lines()).toEqual(['✓ dev #2 green', '→ ✓ reviewer #2 green', '→ ✓ qa #2 green', '→ ○ publish dim'])
 })
 
 test('12 agents wrap whole onto more lines instead of squeezing', async ($, on) => {

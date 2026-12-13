@@ -14,14 +14,15 @@ whole entries move to the next line; a name too long for the line is cut
 with `…`.
 
 Colors: yellow in progress (with the tool a running agent is using), green
-passed, red failed or stopped, dim not started or not run yet. Icons: `●`
+passed, red failed, stopped or sent the work back, dim not started or not run yet. Icons: `●`
 running · `◐` waiting · `✓` passed · `✗` failed or stopped · `○` idle, no
-round finished yet · `…` not started yet. An idle agent shows how its last
+round finished yet · `…` not started yet, or to run again. An idle agent shows how its last
 round ended, by color and icon, so pass and fail read without color too.
 A role that passed turns red `✗` when it sent the work back: it reported last
 before an earlier role on the line started a new round, as when dev is resumed
-after the reviewer (or after QA: then only QA turns red). It turns green again
-once it runs again and passes.
+after the reviewer. The roles between the two go back to pending `…`: they run
+again next. When QA sends the work back to dev, QA turns red and the reviewer
+pending. Each turns green again once it runs again and passes.
 
 The line shows only when the session has sub-agents, and redraws each time one
 starts, calls a tool or reports back. Nothing to configure.
