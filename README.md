@@ -4,7 +4,7 @@ A Claude Code plugin that adds one line above the prompt: each sub-agent role
 of the session and where its current round stands.
 
 ```
-○ dev #2   ● reviewer #3 Grep   › ● grep-helper   ○ qa
+✓ dev #2   ● reviewer #3 Grep   › ● grep-helper   … qa
 ```
 
 One entry per role name, from round 2 on with its round number (`#2`). An
@@ -13,9 +13,10 @@ whole entries move to the next line; a name too long for the line is cut
 with `…`.
 
 Colors: yellow in progress (with the tool a running agent is using), green
-passed, red failed or stopped, dim not run yet. An idle agent takes the color
-of how its last round ended. Icons: `●` running · `◐` waiting · `○` idle ·
-`✓` done · `✗` failed or stopped · `…` not started yet.
+passed, red failed or stopped, dim not started or not run yet. Icons: `●`
+running · `◐` waiting · `✓` passed · `✗` failed or stopped · `○` idle, no
+round finished yet · `…` not started yet. An idle agent shows how its last
+round ended, by color and icon, so pass and fail read without color too.
 
 The line shows only when the session has sub-agents, and redraws each time one
 starts, calls a tool or reports back. Nothing to configure.
