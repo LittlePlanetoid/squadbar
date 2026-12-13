@@ -1,7 +1,7 @@
 {
   "name": "squadbar",
   "version": "0.3.1",
-  "description": "One line above the prompt: every sub-agent of the session and which ones are working now.",
+  "description": "Above the prompt: every sub-agent of the session and which ones are working now, as a tree or on one line.",
   "author": {
     "name": "LittlePlanetoid"
   },
@@ -12,11 +12,12 @@
     "layout": {
       "type": "string",
       "title": "Layout",
-      "description": "How squadbar draws: line (one wrapped line).",
+      "description": "How squadbar draws. columns (default): one agent per row, as a tree · line: one wrapped line.",
       "options": [
-        "line"
+        "line",
+        "columns"
       ],
-      "default": "line"
+      "default": "columns"
     }
   }
 }

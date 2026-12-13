@@ -79,7 +79,6 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e))
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    if (options.layout !== 'line') return next(e) // userConfig `layout`: line is the only layout so far
     const tools = await read($, lastTool)
     const done = await read($, rounds)
     const ended = await read($, lastReport)
@@ -116,22 +115,50 @@ export const register: Register = (on, options) => {
     const sentBack = (a: typeof all[number]) => since(a).some(r => r.from === a.id)
     const between = (a: typeof all[number]) => since(a).some(r => r.to < at(a.id) && at(a.id) < at(r.from))
 
+    // what each entry shows, in either layout
+    const entries = ordered.map(([a, depth]) => {
+      // an idle agent shows how its last round ended, by color and icon
+      let state: keyof typeof ICON = a.status === 'idle' ? ended[a.id] ?? 'idle' : a.status
+      if (state === 'completed' && depth === 0) state = sentBack(a) ? 'failed' : between(a) ? 'pending' : state
+      const n = round(a)
+      return { a, depth, state, color: COLOR[state], round: n > 1 ? `#${n}` : '', tool: a.status === 'running' ? tools[a.id] ?? '' : '' }
+    })
+
     const { Box, Text } = $.ui.resolve(e)
+    if (options.layout === 'columns') {
+      // one row per entry, tree lines as the tree command draws them, then aligned columns
+      const more: boolean[] = [] // per depth: does an entry of that level still follow
+      const rows = entries.map((x, k) => {
+        // last of its siblings: the next entry not below it is shallower, or there is none
+        const after = entries.slice(k + 1).find(y => y.depth <= x.depth)
+        const last = !after || after.depth < x.depth
+        const lead = more.slice(0, x.depth).map(m => (m ? '│  ' : '   ')).join('')
+        const branch = x.depth === 0 && entries.filter(y => y.depth === 0).length === 1 ? '──' : x.depth === 0 && k === 0 ? '┌─' : last ? '└─' : '├─'
+        more[x.depth] = !last
+        return { ...x, tree: `${lead}${branch} `, label: `${ICON[x.state]} ${nameOf(x.a)}` }
+      })
+      const w = Math.max(...rows.map(r => r.tree.length + r.label.length))
+      const rw = Math.max(...rows.map(r => r.round.length))
+      return (
+        <Box flexDirection="column">
+          {rows.map(r => (
+            <Box key={r.a.id} flexDirection="row">
+              <Text dimColor>{r.tree}</Text>
+              <Text wrap="truncate-end" color={r.color} dimColor={!r.color}>
+                {`${r.label.padEnd(w - r.tree.length)}  ${r.round.padEnd(rw)}  ${r.tool}`.trimEnd()}
+              </Text>
+            </Box>
+          ))}
+        </Box>
+      )
+    }
     return (
       <Box flexDirection="row" flexWrap="wrap" columnGap={2}>
-        {ordered.map(([a, depth], i) => {
-          const isWorking = a.status === 'running'
-          // an idle agent shows how its last round ended, by color and icon
-          let state: keyof typeof ICON = a.status === 'idle' ? ended[a.id] ?? 'idle' : a.status
-          if (state === 'completed' && depth === 0) state = sentBack(a) ? 'failed' : between(a) ? 'pending' : state
-          const color = COLOR[state]
-          const tool = isWorking && tools[a.id] ? ` ${tools[a.id]}` : ''
-          return (
-            <Text key={a.id} wrap="truncate-end" color={color} dimColor={!color}>
-              {depth === 0 && i > 0 ? '→ ' : ''}{'› '.repeat(depth)}{ICON[state]} {nameOf(a)}{round(a) > 1 ? ` #${round(a)}` : ''}{tool}
-            </Text>
-          )
-        })}
+        {entries.map((x, k) => (
+          <Text key={x.a.id} wrap="truncate-end" color={x.color} dimColor={!x.color}>
+            {x.depth === 0 && k > 0 ? '→ ' : ''}{'› '.repeat(x.depth)}{ICON[x.state]} {nameOf(x.a)}{x.round ? ` ${x.round}` : ''}{x.tool ? ` ${x.tool}` : ''}
+          </Text>
+        ))}
       </Box>
     )
   })

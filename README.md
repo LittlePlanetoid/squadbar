@@ -1,17 +1,20 @@
 # squadbar
 
-A Claude Code plugin that adds one line above the prompt: each sub-agent role
-of the session and where its current round stands.
+A Claude Code plugin that shows, above the prompt, each sub-agent role of the
+session and where its current round stands, one role per row as a tree:
 
 ```
-✓ dev #2   → ● reviewer #3 Grep   › ● grep-helper   → … qa
+┌─ ✓ Dev       #3
+├─ ✓ Review    #3
+│  └─ ✓ Helper
+├─ ● QA        #2  Read
+└─ … Publish
 ```
 
-One entry per role name, in the order they started, joined by `→`, from
-round 2 on with its round number (`#2`). An
-agent started by another one follows it, marked `›`. When the line is full,
-whole entries move to the next line; a name too long for the line is cut
-with `…`.
+One entry per role name, in the order they started, from round 2 on with its
+round number (`#2`) and, while it runs, the tool it is using. An agent started
+by another one sits under it. It can also all fit on one line: see
+[Settings](#settings).
 
 Colors: yellow in progress (with the tool a running agent is using), green
 passed, red failed, stopped or sent the work back, dim not started or not run yet. Icons: `●`
@@ -19,20 +22,41 @@ running · `◐` waiting · `✓` passed · `✗` failed or stopped · `○` idl
 round finished yet · `…` not started yet, or to run again. An idle agent shows how its last
 round ended, by color and icon, so pass and fail read without color too.
 A role that passed turns red `✗` when it sent the work back: it reported last
-before an earlier role on the line started a new round, as when dev is resumed
+before an earlier role (one started before it) began a new round, as when dev is resumed
 after the reviewer. The roles between the two go back to pending `…`: they run
 again next. When QA sends the work back to dev, QA turns red and the reviewer
 pending. Each turns green again once it runs again and passes.
 
-The line shows only when the session has sub-agents, and redraws each time one
+squadbar shows only when the session has sub-agents, and redraws each time one
 starts, calls a tool or reports back.
 
 ## Settings
 
 In `/config`, search `layout`:
 
-- **Layout** (`layout`): how squadbar draws. `line`, one wrapped line as above,
-  is the only layout for now and the default.
+- **Layout** (`layout`): how squadbar draws.
+  - `columns` (default): one agent per row, in start order, with tree lines and
+    aligned columns (name, round, tool):
+
+    ```
+    ┌─ ✓ Dev       #3
+    ├─ ✓ Review    #3
+    │  └─ ✓ Helper
+    ├─ ● QA        #2  Read
+    └─ … Publish
+    ```
+
+    Claude Code scrolls the list when it is taller than the space above the
+    prompt.
+  - `line`: the same entries on one line, joined by `→`, an agent started by
+    another one marked `›`:
+
+    ```
+    ✓ Dev #3   → ✓ Review #3   › ✓ Helper   → ● QA #2 Read   → … Publish
+    ```
+
+    When the line is full, whole entries move to the next line; a name too
+    long for the line is cut with `…`.
 
 ## Install
 
@@ -55,13 +79,15 @@ marketplace with `LittlePlanetoid/squadbar`, then Add plugin.
 
 ## Limits
 
-- Finished agents stay on the line until the session ends.
+- Finished agents stay listed until the session ends.
 - Green means the agent finished its round, not that its result was good: a
   reviewer that asks for changes shows green until the work goes back to an
   earlier role.
-- "Earlier" is the order on the line (first started first); agents started by
+- "Earlier" is start order (first started first); agents started by
   another one never turn red this way.
 - Agents with the same name share one entry and one round count.
+- In `columns`, names are padded by character count: wide characters (emoji,
+  CJK) can break the alignment.
 - A teammate running in its own terminal pane shows the status it last wrote.
 
 ## Develop
