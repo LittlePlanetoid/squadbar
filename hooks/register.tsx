@@ -38,7 +38,7 @@ async function markReturn($: Parameters<typeof read>[0], by: string) {
   await update($, returned, m => ({ ...m, [last]: { at, by: [...((m[last]?.at ?? 0) > (reports[last] ?? 0) ? m[last]?.by ?? [] : []), by] } }))
 }
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
   on('agent.spawn', async ($, e, next) => {
     const r = await next(e)
     if (r.agentId) {
@@ -79,6 +79,7 @@ export const register: Register = on => {
   }).catch(($, e, next) => next(e))
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (options.layout !== 'line') return next(e) // userConfig `layout`: line is the only layout so far
     const tools = await read($, lastTool)
     const done = await read($, rounds)
     const ended = await read($, lastReport)

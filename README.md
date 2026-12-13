@@ -25,7 +25,14 @@ again next. When QA sends the work back to dev, QA turns red and the reviewer
 pending. Each turns green again once it runs again and passes.
 
 The line shows only when the session has sub-agents, and redraws each time one
-starts, calls a tool or reports back. Nothing to configure.
+starts, calls a tool or reports back.
+
+## Settings
+
+In `/config`, search `layout`:
+
+- **Layout** (`layout`): how squadbar draws. `line`, one wrapped line as above,
+  is the only layout for now and the default.
 
 ## Install
 
