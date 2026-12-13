@@ -1,13 +1,20 @@
 # squadbar
 
-A Claude Code plugin that adds one line above the prompt: every sub-agent of
-the session, and which ones are working right now.
+A Claude Code plugin that adds one line above the prompt: each sub-agent role
+of the session and where its current round stands.
 
 ```
-✓ dev   ● reviewer Read   ● qa Bash   … publisher
+○ dev #2   ● reviewer #3 Grep   › ● grep-helper   ○ qa
 ```
 
-`●` working (green, with the tool it is using) · `◐` waiting · `○` idle ·
+One entry per role name, from round 2 on with its round number (`#2`). An
+agent started by another one follows it, marked `›`. When the line is full,
+whole entries move to the next line; a name too long for the line is cut
+with `…`.
+
+Colors: yellow in progress (with the tool a running agent is using), green
+passed, red failed or stopped, dim not run yet. An idle agent takes the color
+of how its last round ended. Icons: `●` running · `◐` waiting · `○` idle ·
 `✓` done · `✗` failed or stopped · `…` not started yet.
 
 The line shows only when the session has sub-agents, and redraws each time one
@@ -35,6 +42,9 @@ marketplace with `LittlePlanetoid/squadbar`, then Add plugin.
 ## Limits
 
 - Finished agents stay on the line until the session ends.
+- Green means the agent finished its round, not that its result was good: a
+  reviewer that asks for changes shows green.
+- Agents with the same name share one entry and one round count.
 - A teammate running in its own terminal pane shows the status it last wrote.
 
 ## Develop

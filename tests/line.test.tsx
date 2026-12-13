@@ -5,7 +5,7 @@ const agent = (id: string, name: string, status: 'running' | 'idle') => ({
   taskStatus: 'running' as const, label: name, startTime: 0, cwd: '/', tokenCount: 0, tokenSamples: [], hasRow: true,
 })
 
-test('working agent shows green with its tool, the other dim', async ($, on) => {
+test('working agent shows its tool, the idle one without', async ($, on) => {
   on('agent.list', () => ({ value: [agent('a1', 'dev', 'running'), agent('a2', 'reviewer', 'idle')] }))
   on('tool.call', () => ({ result: {} }))
   on('agent.report', (_, e) => ({ text: e.text }))
