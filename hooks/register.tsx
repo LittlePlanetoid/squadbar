@@ -55,10 +55,11 @@ export const register: Register = on => {
     // counted per role name here, not over the list when drawn: a finished agent may leave the list
     const me = (await $.agent.list()).find(a => a.id === e.agentId)
     const role = me ? me.name ?? me.description : e.agentId
-    await update($, rounds, m => ({ ...m, [role]: (m[role] ?? 0) + 1 }))
-    await update($, lastReport, m => ({ ...m, [e.agentId]: e.status }))
+    // each write redraws: the report time goes first, so no redraw counts the round both reported and running
     const t = await tick($)
     await update($, reportedAt, m => ({ ...m, [e.agentId]: t }))
+    await update($, rounds, m => ({ ...m, [role]: (m[role] ?? 0) + 1 }))
+    await update($, lastReport, m => ({ ...m, [e.agentId]: e.status }))
     return next(e)
   }).catch(($, e, next) => next(e))
 
