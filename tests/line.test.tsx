@@ -5,6 +5,8 @@ const agent = (id: string, name: string, status: 'running' | 'idle') => ({
   taskStatus: 'running' as const, label: name, startTime: 0, cwd: '/', tokenCount: 0, tokenSamples: [], hasRow: true,
 })
 
+const PROPS = { hasSurvey: false, isCollapsed: false, isWorking: true, maxRows: 3, bodyColumns: 100, scroll: { offset: 0, bodyRows: 2 }, view: {} }
+
 test('working agent shows its tool, the idle one without', async ($, on) => {
   on('agent.list', () => ({ value: [agent('a1', 'dev', 'running'), agent('a2', 'reviewer', 'idle')] }))
   on('tool.call', () => ({ result: {} }))
@@ -26,4 +28,35 @@ test('layout setting: line draws the line', { options: { layout: 'line' } }, asy
   const ui = await $.ui.mount({ plugin: 'squadbar', surface: 'terminal', component: 'AbovePrompt', props: { hasSurvey: false, isCollapsed: false, isWorking: true, maxRows: 3, bodyColumns: 100, scroll: { offset: 0, bodyRows: 2 }, view: {} } })
   expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toEqual(['● dev'])
   await ui.unmount()
+})
+
+test('layout columns: one row per agent, tree lines, aligned columns', { options: { layout: 'columns' } }, async ($, on) => {
+  let list = [agent('d', 'dev', 'idle'), agent('r', 'reviewer', 'idle'), { ...agent('h', 'helper', 'idle'), parentId: 'r' },
+    agent('q', 'qa', 'running'), { ...agent('p', 'publish', 'idle'), status: 'pending' as const }]
+  on('agent.list', () => ({ value: list }))
+  on('tool.call', () => ({ result: {} }))
+  on('agent.report', (_, e) => ({ text: e.text }))
+  const report = (agentId: string) => $.agent.report({ agentId, subagentType: 'general-purpose', provider: { plugin: 'engine', tier: 'core' }, status: 'completed', text: '' })
+  const rows = async () => {
+    const ui = await $.ui.mount({ plugin: 'squadbar', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+    const t = (await ui.findAll({ type: 'Text' })).map(x => x.text); await ui.unmount()
+    return t.reduce<string[]>((r, x, i) => (i % 2 ? [...r.slice(0, -1), r.at(-1) + x] : [...r, x]), [])
+  }
+  await report('d'); await report('h'); await report('r'); await report('q')
+  await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'q' })
+  expect(await rows()).toEqual([
+    '┌─ ✓ dev',
+    '├─ ✓ reviewer',
+    '│  └─ ✓ helper',
+    '├─ ● qa         #2  Read',
+    '└─ … publish',
+  ])
+
+  // tree lines dim, the rest in the state color
+  const ui = await $.ui.mount({ plugin: 'squadbar', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+  expect((await ui.findAll({ type: 'Text' })).slice(6, 8).map(t => [t.props.dimColor, t.props.color ?? 'none'])).toEqual([[true, 'none'], [false, 'yellow']])
+  await ui.unmount()
+
+  list = [agent('d', 'dev', 'running')]
+  expect(await rows()).toEqual(['── ● dev'])
 })

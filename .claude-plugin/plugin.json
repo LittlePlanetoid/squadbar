@@ -12,9 +12,10 @@
     "layout": {
       "type": "string",
       "title": "Layout",
-      "description": "How squadbar draws: line (one wrapped line).",
+      "description": "How squadbar draws. line: one wrapped line · columns: one agent per row, as a tree.",
       "options": [
-        "line"
+        "line",
+        "columns"
       ],
       "default": "line"
     }

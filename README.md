@@ -31,8 +31,21 @@ starts, calls a tool or reports back.
 
 In `/config`, search `layout`:
 
-- **Layout** (`layout`): how squadbar draws. `line`, one wrapped line as above,
-  is the only layout for now and the default.
+- **Layout** (`layout`): how squadbar draws.
+  - `line` (default): one wrapped line, as above.
+  - `columns`: one agent per row, in start order, with tree lines and aligned
+    columns (name, round, tool):
+
+    ```
+    ┌─ ✓ Dev       #3
+    ├─ ✓ Review    #3
+    │  └─ ✓ Helper
+    ├─ ● QA        #2  Read
+    └─ … Publish
+    ```
+
+    Claude Code scrolls the list when it is taller than the space above the
+    prompt.
 
 ## Install
 
@@ -62,6 +75,8 @@ marketplace with `LittlePlanetoid/squadbar`, then Add plugin.
 - "Earlier" is the order on the line (first started first); agents started by
   another one never turn red this way.
 - Agents with the same name share one entry and one round count.
+- In `columns`, names are padded by character count: wide characters (emoji,
+  CJK) can break the alignment.
 - A teammate running in its own terminal pane shows the status it last wrote.
 
 ## Develop
