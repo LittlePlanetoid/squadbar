@@ -2,8 +2,21 @@
   "name": "squadbar",
   "version": "0.3.1",
   "description": "One line above the prompt: every sub-agent of the session and which ones are working now.",
-  "author": { "name": "LittlePlanetoid" },
+  "author": {
+    "name": "LittlePlanetoid"
+  },
   "license": "MIT",
   "repository": "https://github.com/LittlePlanetoid/squadbar",
-  "types": "./types/index.d.ts"
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "layout": {
+      "type": "string",
+      "title": "Layout",
+      "description": "How squadbar draws: line (one wrapped line).",
+      "options": [
+        "line"
+      ],
+      "default": "line"
+    }
+  }
 }

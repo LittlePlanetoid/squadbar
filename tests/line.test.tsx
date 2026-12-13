@@ -20,3 +20,10 @@ test('working agent shows its tool, the idle one without', async ($, on) => {
     await ui.unmount()
   }
 })
+
+test('layout setting: line draws the line', { options: { layout: 'line' } }, async ($, on) => {
+  on('agent.list', () => ({ value: [agent('a', 'dev', 'running')] }))
+  const ui = await $.ui.mount({ plugin: 'squadbar', surface: 'terminal', component: 'AbovePrompt', props: { hasSurvey: false, isCollapsed: false, isWorking: true, maxRows: 3, bodyColumns: 100, scroll: { offset: 0, bodyRows: 2 }, view: {} } })
+  expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toEqual(['● dev'])
+  await ui.unmount()
+})
