@@ -52,7 +52,10 @@ export const register: Register = on => {
 
   on('agent.report', async ($, e, next) => {
     await update($, lastTool, m => ({ ...m, [e.agentId]: '' }))
-    await update($, rounds, m => ({ ...m, [e.agentId]: (m[e.agentId] ?? 0) + 1 }))
+    // counted per role name here, not over the list when drawn: a finished agent may leave the list
+    const me = (await $.agent.list()).find(a => a.id === e.agentId)
+    const role = me ? me.name ?? me.description : e.agentId
+    await update($, rounds, m => ({ ...m, [role]: (m[role] ?? 0) + 1 }))
     await update($, lastReport, m => ({ ...m, [e.agentId]: e.status }))
     const t = await tick($)
     await update($, reportedAt, m => ({ ...m, [e.agentId]: t }))
@@ -79,6 +82,7 @@ export const register: Register = on => {
     const done = await read($, rounds)
     const ended = await read($, lastReport)
     const back = await read($, returned)
+    const started = await read($, startedAt)
     const reported = await read($, reportedAt)
     // start order: the list promises none, and roles, the latest agent of a role and "earlier" all rely on it
     const all = [...await $.agent.list()].sort((a, b) => a.startTime - b.startTime)
@@ -88,8 +92,9 @@ export const register: Register = on => {
     const nameOf = (a: typeof all[number]) => a.name ?? a.description
     const latest = new Map(all.map(a => [nameOf(a), a]))
     const agents = [...latest.values()]
+    // running counts as a new round unless it reported since it last started: right after a report the list may still say running
     const round = (a: typeof all[number]) =>
-      all.filter(b => nameOf(b) === nameOf(a)).reduce((n, b) => n + (done[b.id] ?? 0), 0) + (a.status === 'running' ? 1 : 0)
+      (done[nameOf(a)] ?? 0) + (a.status === 'running' && !((reported[a.id] ?? 0) > (started[a.id] ?? 0)) ? 1 : 0)
 
     // each child right after its parent; a parent no longer listed makes its child a root
     const ids = new Set(agents.map(a => a.id))

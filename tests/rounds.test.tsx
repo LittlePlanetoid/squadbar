@@ -103,6 +103,27 @@ test('the role that sent the work back turns red, the roles in between go back t
   expect(await lines()).toEqual(['✓ dev #2 green', '→ ✓ reviewer #2 green', '→ ✓ qa #2 green', '→ ○ publish dim'])
 })
 
+test('round numbers: never drop when an old agent leaves the list, never run ahead right after a report', async ($, on) => {
+  let list = [agent('r', 'reviewer', 'running')]
+  on('agent.list', () => ({ value: list }))
+  on('agent.report', (_, e) => ({ text: e.text }))
+  on('tool.call', () => ({ result: {} }))
+  const lines = async () => {
+    const ui = await $.ui.mount({ plugin: 'squadbar', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+    const t = (await ui.findAll({ type: 'Text' })).map(x => `${x.text} ${x.props.color ?? 'dim'}`); await ui.unmount(); return t
+  }
+  // the report arrives while the list still says running: still round 1
+  await $.agent.report(report('r'))
+  expect(await lines()).toEqual(['● reviewer yellow'])
+
+  // a new reviewer agent runs rounds 2 and 3, then the first one leaves the list: still #3
+  list = [agent('r', 'reviewer', 'completed'), agent('r2', 'reviewer', 'idle', undefined, 1)]
+  await $.agent.report(report('r2')); await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'r2' }); await $.agent.report(report('r2'))
+  expect(await lines()).toEqual(['✓ reviewer #3 green'])
+  list = [agent('r2', 'reviewer', 'idle', undefined, 1)]
+  expect(await lines()).toEqual(['✓ reviewer #3 green'])
+})
+
 test('12 agents wrap whole onto more lines instead of squeezing', async ($, on) => {
   on('agent.list', () => ({ value: Array.from({ length: 12 }, (_, i) => agent('a' + i, 'agent-' + i, 'running')) }))
   const ui = await $.ui.mount({ plugin: 'squadbar', surface: 'terminal', component: 'AbovePrompt', props: { ...PROPS, bodyColumns: 60 } })
