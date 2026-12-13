@@ -4,6 +4,9 @@ import type { AgentStatus, Register } from 'claude-code'
 const lastTool = atom({ plugin: 'squadbar', key: 'lastTool' } as const, {})
 const rounds = atom({ plugin: 'squadbar', key: 'rounds' } as const, {})
 const lastReport = atom({ plugin: 'squadbar', key: 'lastReport' } as const, {})
+const clock = atom({ plugin: 'squadbar', key: 'clock' } as const, 0)
+const startedAt = atom({ plugin: 'squadbar', key: 'startedAt' } as const, {})
+const reportedAt = atom({ plugin: 'squadbar', key: 'reportedAt' } as const, {})
 
 // pending and idle have no color: drawn dim
 const COLOR: Record<string, string> = {
@@ -16,10 +19,21 @@ const ICON: Record<AgentStatus | 'stopped', string> = {
   completed: '✓', failed: '✗', killed: '✗', stopped: '✗',
 }
 
+// a counter, not Date.now(): two events in the same millisecond must still be ordered
+async function tick($: Parameters<typeof read>[0]) {
+  let t = 0
+  await update($, clock, c => (t = c + 1))
+  return t
+}
+
 export const register: Register = on => {
   on('agent.spawn', async ($, e, next) => {
     const r = await next(e)
-    if (r.agentId) await update($, lastTool, m => ({ ...m, [r.agentId as string]: '' }))
+    if (r.agentId) {
+      await update($, lastTool, m => ({ ...m, [r.agentId as string]: '' }))
+      const t = await tick($)
+      await update($, startedAt, m => ({ ...m, [r.agentId as string]: t }))
+    }
     return r
   }).catch(($, e, next) => next(e)) // a failed state write never blocks the agent
 
@@ -27,11 +41,19 @@ export const register: Register = on => {
     await update($, lastTool, m => ({ ...m, [e.agentId]: '' }))
     await update($, rounds, m => ({ ...m, [e.agentId]: (m[e.agentId] ?? 0) + 1 }))
     await update($, lastReport, m => ({ ...m, [e.agentId]: e.status }))
+    const t = await tick($)
+    await update($, reportedAt, m => ({ ...m, [e.agentId]: t }))
     return next(e)
   }).catch(($, e, next) => next(e))
 
   on('tool.call', async ($, e, next) => {
-    if (e.agentId) await update($, lastTool, m => ({ ...m, [e.agentId as string]: e.tool }))
+    const id = e.agentId
+    if (id) {
+      await update($, lastTool, m => ({ ...m, [id]: e.tool }))
+      // first tool call since its last report: the agent was resumed for a new round
+      const [s, r] = [(await read($, startedAt))[id] ?? 0, (await read($, reportedAt))[id] ?? 0]
+      if (r > s) { const t = await tick($); await update($, startedAt, m => ({ ...m, [id]: t })) }
+    }
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -39,6 +61,8 @@ export const register: Register = on => {
     const tools = await read($, lastTool)
     const done = await read($, rounds)
     const ended = await read($, lastReport)
+    const started = await read($, startedAt)
+    const reported = await read($, reportedAt)
     const all = await $.agent.list()
     if (all.length === 0 || e.props.hasSurvey) return next(e)
 
@@ -57,13 +81,21 @@ export const register: Register = on => {
       .forEach(a => { ordered.push([a, depth]); walk(a.id, depth + 1) })
     walk(undefined, 0)
 
+    // a passed role turns red when an earlier role (top level, in line order) started a round after
+    // its report: the work came back, e.g. dev resumed after the reviewer
+    const roots = ordered.filter(([, d]) => d === 0).map(([a]) => a)
+    const lastStart = (a: typeof all[number]) => Math.max(0, ...all.filter(b => nameOf(b) === nameOf(a)).map(b => started[b.id] ?? 0))
+    const sentBack = (a: typeof all[number]) =>
+      roots.slice(0, roots.indexOf(a)).some(x => lastStart(x) > (reported[a.id] ?? Infinity))
+
     const { Box, Text } = $.ui.resolve(e)
     return (
       <Box flexDirection="row" flexWrap="wrap" columnGap={2}>
         {ordered.map(([a, depth]) => {
           const isWorking = a.status === 'running'
           // an idle agent shows how its last round ended, by color and icon
-          const state = a.status === 'idle' ? ended[a.id] ?? 'idle' : a.status
+          let state: keyof typeof ICON = a.status === 'idle' ? ended[a.id] ?? 'idle' : a.status
+          if (state === 'completed' && sentBack(a)) state = 'failed'
           const color = COLOR[state]
           const tool = isWorking && tools[a.id] ? ` ${tools[a.id]}` : ''
           return (

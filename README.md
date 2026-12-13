@@ -17,6 +17,8 @@ passed, red failed or stopped, dim not started or not run yet. Icons: `●`
 running · `◐` waiting · `✓` passed · `✗` failed or stopped · `○` idle, no
 round finished yet · `…` not started yet. An idle agent shows how its last
 round ended, by color and icon, so pass and fail read without color too.
+A role that passed turns red `✗` once an earlier role on the line starts a new
+round after it: the work came back, as when dev is resumed after the reviewer.
 
 The line shows only when the session has sub-agents, and redraws each time one
 starts, calls a tool or reports back. Nothing to configure.
@@ -44,7 +46,10 @@ marketplace with `LittlePlanetoid/squadbar`, then Add plugin.
 
 - Finished agents stay on the line until the session ends.
 - Green means the agent finished its round, not that its result was good: a
-  reviewer that asks for changes shows green.
+  reviewer that asks for changes shows green until the work goes back to an
+  earlier role.
+- "Earlier" is the order on the line (first started first); agents started by
+  another one never turn red this way.
 - Agents with the same name share one entry and one round count.
 - A teammate running in its own terminal pane shows the status it last wrote.
 
