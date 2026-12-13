@@ -1,13 +1,14 @@
 # squadbar
 
-A Claude Code plugin that adds one line above the prompt: each sub-agent role
-of the session and where its current round stands.
+A Claude Code plugin that shows, above the prompt, each sub-agent role of the
+session and where its current round stands. By default one role per row, as a
+tree (see [Settings](#settings)); or all on one line:
 
 ```
 ✓ dev #2   → ● reviewer #3 Grep   › ● grep-helper   → … qa
 ```
 
-One entry per role name, in the order they started, joined by `→`, from
+In the line layout: one entry per role name, in the order they started, joined by `→`, from
 round 2 on with its round number (`#2`). An
 agent started by another one follows it, marked `›`. When the line is full,
 whole entries move to the next line; a name too long for the line is cut
@@ -32,8 +33,7 @@ starts, calls a tool or reports back.
 In `/config`, search `layout`:
 
 - **Layout** (`layout`): how squadbar draws.
-  - `line` (default): one wrapped line, as above.
-  - `columns`: one agent per row, in start order, with tree lines and aligned
+  - `columns` (default): one agent per row, in start order, with tree lines and aligned
     columns (name, round, tool):
 
     ```
@@ -46,6 +46,7 @@ In `/config`, search `layout`:
 
     Claude Code scrolls the list when it is taller than the space above the
     prompt.
+  - `line`: one wrapped line, as at the top of this page.
 
 ## Install
 

@@ -1,6 +1,6 @@
 {
   "name": "squadbar",
-  "description": "squadbar: a one-line status of the session's sub-agents for Claude Code",
+  "description": "squadbar: a status of the session's sub-agents above the prompt for Claude Code",
   "owner": { "name": "LittlePlanetoid" },
   "plugins": [{ "name": "squadbar", "source": "./" }]
 }

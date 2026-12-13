@@ -5,10 +5,12 @@ const agent = (id: string, name: string, status: S, parentId?: string, startTime
   id, name, description: name, type: 'general-purpose', status, kind: 'local_agent' as const, parentId,
   taskStatus: 'running' as const, label: name, startTime, cwd: '/', tokenCount: 0, tokenSamples: [], hasRow: true,
 })
+// these tests check the line layout; columns is the default
+const LINE = { options: { layout: 'line' } } as const
 const PROPS = { hasSurvey: false, isCollapsed: false, isWorking: true, maxRows: 3, bodyColumns: 100, scroll: { offset: 0, bodyRows: 2 }, view: {} }
 const report = (agentId: string, status: 'completed' | 'failed' = 'completed') => ({ agentId, subagentType: 'general-purpose', provider: { plugin: 'engine', tier: 'core' as const }, status, text: '' })
 
-test('one entry per role, round number only past round 1', async ($, on) => {
+test('one entry per role, round number only past round 1', LINE, async ($, on) => {
   let list = [agent('d', 'dev', 'running'), agent('r', 'reviewer', 'idle'), agent('q', 'qa', 'idle')]
   on('agent.list', () => ({ value: list }))
   on('agent.report', (_, e) => ({ text: e.text }))
@@ -42,7 +44,7 @@ test('one entry per role, round number only past round 1', async ($, on) => {
   expect(await lines()).toEqual(['✓ dev #2 green', '→ ✗ reviewer #3 red', '→ ✓ qa green'])
 })
 
-test('a role that passed while an earlier one still ran stays green: the earlier one resuming itself is no return', async ($, on) => {
+test('a role that passed while an earlier one still ran stays green: the earlier one resuming itself is no return', LINE, async ($, on) => {
   let list = [agent('d', 'dev', 'running'), agent('r', 'reviewer', 'idle')]
   on('agent.list', () => ({ value: list }))
   on('agent.report', (_, e) => ({ text: e.text }))
@@ -63,7 +65,7 @@ test('a role that passed while an earlier one still ran stays green: the earlier
   expect(await lines()).toEqual(['✓ dev #2 green', '→ ✓ reviewer #2 green'])
 })
 
-test('the list out of start order: roles, the latest agent and red all follow start time', async ($, on) => {
+test('the list out of start order: roles, the latest agent and red all follow start time', LINE, async ($, on) => {
   // newest first, as a list may come: QA (started last) before Review, the re-run Review r2 before the old r
   let list = [agent('q', 'qa', 'running', undefined, 4), agent('r2', 'reviewer', 'idle', undefined, 3),
     agent('d', 'dev', 'idle', undefined, 1), agent('r', 'reviewer', 'idle', undefined, 2)]
@@ -82,7 +84,7 @@ test('the list out of start order: roles, the latest agent and red all follow st
   expect(await lines()).toEqual(['✓ dev #2 green', '→ ✓ reviewer #2 green', '→ ● qa Read yellow'])
 })
 
-test('the role that sent the work back turns red, the roles in between go back to pending', async ($, on) => {
+test('the role that sent the work back turns red, the roles in between go back to pending', LINE, async ($, on) => {
   const list = [agent('d', 'dev', 'idle'), agent('r', 'reviewer', 'idle'), agent('q', 'qa', 'idle'), agent('p', 'publish', 'idle')]
   on('agent.list', () => ({ value: list }))
   on('agent.report', (_, e) => ({ text: e.text }))
@@ -103,7 +105,7 @@ test('the role that sent the work back turns red, the roles in between go back t
   expect(await lines()).toEqual(['✓ dev #2 green', '→ ✓ reviewer #2 green', '→ ✓ qa #2 green', '→ ○ publish dim'])
 })
 
-test('round numbers: never drop when an old agent leaves the list, never run ahead right after a report', async ($, on) => {
+test('round numbers: never drop when an old agent leaves the list, never run ahead right after a report', LINE, async ($, on) => {
   let list = [agent('r', 'reviewer', 'running')]
   on('agent.list', () => ({ value: list }))
   on('agent.report', (_, e) => ({ text: e.text }))
@@ -124,7 +126,7 @@ test('round numbers: never drop when an old agent leaves the list, never run ahe
   expect(await lines()).toEqual(['✓ reviewer #3 green'])
 })
 
-test('12 agents wrap whole onto more lines instead of squeezing', async ($, on) => {
+test('12 agents wrap whole onto more lines instead of squeezing', LINE, async ($, on) => {
   on('agent.list', () => ({ value: Array.from({ length: 12 }, (_, i) => agent('a' + i, 'agent-' + i, 'running')) }))
   const ui = await $.ui.mount({ plugin: 'squadbar', surface: 'terminal', component: 'AbovePrompt', props: { ...PROPS, bodyColumns: 60 } })
   expect((await ui.drawn())).toMatchObject({ type: 'Box', props: { flexWrap: 'wrap' } })
@@ -134,7 +136,7 @@ test('12 agents wrap whole onto more lines instead of squeezing', async ($, on) 
   await ui.unmount()
 })
 
-test('a pending agent is dim, a stopped round shows ✗ in red', async ($, on) => {
+test('a pending agent is dim, a stopped round shows ✗ in red', LINE, async ($, on) => {
   on('agent.list', () => ({ value: [agent('p', 'docs', 'pending'), agent('s', 'qa', 'idle')] }))
   on('agent.report', (_, e) => ({ text: e.text }))
   await $.agent.report({ ...report('s'), status: 'stopped' })

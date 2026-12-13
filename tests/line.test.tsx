@@ -5,9 +5,11 @@ const agent = (id: string, name: string, status: 'running' | 'idle') => ({
   taskStatus: 'running' as const, label: name, startTime: 0, cwd: '/', tokenCount: 0, tokenSamples: [], hasRow: true,
 })
 
+// these tests check the line layout; columns is the default
+const LINE = { options: { layout: 'line' } } as const
 const PROPS = { hasSurvey: false, isCollapsed: false, isWorking: true, maxRows: 3, bodyColumns: 100, scroll: { offset: 0, bodyRows: 2 }, view: {} }
 
-test('working agent shows its tool, the idle one without', async ($, on) => {
+test('working agent shows its tool, the idle one without', LINE, async ($, on) => {
   on('agent.list', () => ({ value: [agent('a1', 'dev', 'running'), agent('a2', 'reviewer', 'idle')] }))
   on('tool.call', () => ({ result: {} }))
   on('agent.report', (_, e) => ({ text: e.text }))
@@ -30,7 +32,7 @@ test('layout setting: line draws the line', { options: { layout: 'line' } }, asy
   await ui.unmount()
 })
 
-test('layout columns: one row per agent, tree lines, aligned columns', { options: { layout: 'columns' } }, async ($, on) => {
+test('layout columns, the default: one row per agent, tree lines, aligned columns', async ($, on) => {
   let list = [agent('d', 'dev', 'idle'), agent('r', 'reviewer', 'idle'), { ...agent('h', 'helper', 'idle'), parentId: 'r' },
     agent('q', 'qa', 'running'), { ...agent('p', 'publish', 'idle'), status: 'pending' as const }]
   on('agent.list', () => ({ value: list }))
