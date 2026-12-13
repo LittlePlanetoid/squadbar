@@ -16,7 +16,7 @@ test('working agent shows its tool, the idle one without', async ($, on) => {
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ plugin: 'squadbar', surface, component: 'AbovePrompt', props: { hasSurvey: false, isCollapsed: false, isWorking: true, maxRows: 3, bodyColumns: 100, scroll: { offset: 0, bodyRows: 3 }, view: {} } })
     expect((await ui.find({ type: 'Text', text: /dev/ }))?.text).toBe('● dev Bash')
-    expect((await ui.find({ type: 'Text', text: /reviewer/ }))?.text).toBe('✓ reviewer')
+    expect((await ui.find({ type: 'Text', text: /reviewer/ }))?.text).toBe('→ ✓ reviewer')
     await ui.unmount()
   }
 })

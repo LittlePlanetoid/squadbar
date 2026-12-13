@@ -4,10 +4,11 @@ A Claude Code plugin that adds one line above the prompt: each sub-agent role
 of the session and where its current round stands.
 
 ```
-✓ dev #2   ● reviewer #3 Grep   › ● grep-helper   … qa
+✓ dev #2   → ● reviewer #3 Grep   › ● grep-helper   → … qa
 ```
 
-One entry per role name, from round 2 on with its round number (`#2`). An
+One entry per role name, in the order they started, joined by `→`, from
+round 2 on with its round number (`#2`). An
 agent started by another one follows it, marked `›`. When the line is full,
 whole entries move to the next line; a name too long for the line is cut
 with `…`.
