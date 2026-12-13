@@ -1,6 +1,6 @@
 {
   "name": "squadbar",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "One line above the prompt: every sub-agent of the session and which ones are working now.",
   "author": { "name": "LittlePlanetoid" },
   "license": "MIT",
