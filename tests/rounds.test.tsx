@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-type S = 'running' | 'idle' | 'completed' | 'failed'
+type S = 'pending' | 'running' | 'idle' | 'completed' | 'failed'
 const agent = (id: string, name: string, status: S, parentId?: string) => ({
   id, name, description: name, type: 'general-purpose', status, kind: 'local_agent' as const, parentId,
   taskStatus: 'running' as const, label: name, startTime: 0, cwd: '/', tokenCount: 0, tokenSamples: [], hasRow: true,
@@ -26,7 +26,7 @@ test('one entry per role, round number only past round 1', async ($, on) => {
   await $.agent.report(report('d')); await $.agent.report(report('r'))
   list = [agent('d', 'dev', 'running'), agent('r', 'reviewer', 'idle'), agent('q', 'qa', 'idle')]
   await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'd' })
-  expect(await lines()).toEqual(['● dev #2 Read yellow', '○ reviewer green', '○ qa dim'])
+  expect(await lines()).toEqual(['● dev #2 Read yellow', '✓ reviewer green', '○ qa dim'])
 
   // round 3: dev reports again, reviewer respawned as a NEW agent of the same name, with a nested helper
   await $.agent.report(report('d'))
@@ -34,12 +34,12 @@ test('one entry per role, round number only past round 1', async ($, on) => {
     agent('r2', 'reviewer', 'running'), agent('h', 'grep-helper', 'running', 'r2')]
   await $.agent.report(report('r', 'failed'))
   await $.tool.call({ tool: 'Grep', pattern: 'x', agentId: 'r2' })
-  expect(await lines()).toEqual(['○ dev #2 green', '● reviewer #3 Grep yellow', '› ● grep-helper yellow', '○ qa dim'])
+  expect(await lines()).toEqual(['✓ dev #2 green', '● reviewer #3 Grep yellow', '› ● grep-helper yellow', '○ qa dim'])
 
   // reviewer's new agent fails, qa ran and passed
   await $.agent.report(report('r2', 'failed')); await $.agent.report(report('q'))
   list = [agent('d', 'dev', 'idle'), agent('r', 'reviewer', 'completed'), agent('q', 'qa', 'idle'), agent('r2', 'reviewer', 'failed')]
-  expect(await lines()).toEqual(['○ dev #2 green', '✗ reviewer #3 red', '○ qa green'])
+  expect(await lines()).toEqual(['✓ dev #2 green', '✗ reviewer #3 red', '✓ qa green'])
 })
 
 test('12 agents wrap whole onto more lines instead of squeezing', async ($, on) => {
@@ -49,5 +49,14 @@ test('12 agents wrap whole onto more lines instead of squeezing', async ($, on) 
   const texts = await ui.findAll({ type: 'Text' })
   expect(texts.length).toBe(12)
   expect(texts.every(t => t.props.wrap === 'truncate-end')).toBe(true)
+  await ui.unmount()
+})
+
+test('a pending agent is dim, a stopped round shows ✗ in red', async ($, on) => {
+  on('agent.list', () => ({ value: [agent('p', 'docs', 'pending'), agent('s', 'qa', 'idle')] }))
+  on('agent.report', (_, e) => ({ text: e.text }))
+  await $.agent.report({ ...report('s'), status: 'stopped' })
+  const ui = await $.ui.mount({ plugin: 'squadbar', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+  expect((await ui.findAll({ type: 'Text' })).map(t => `${t.text} ${t.props.color ?? 'dim'}`)).toEqual(['… docs dim', '✗ qa red'])
   await ui.unmount()
 })

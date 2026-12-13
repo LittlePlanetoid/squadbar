@@ -5,14 +5,15 @@ const lastTool = atom({ plugin: 'squadbar', key: 'lastTool' } as const, {})
 const rounds = atom({ plugin: 'squadbar', key: 'rounds' } as const, {})
 const lastReport = atom({ plugin: 'squadbar', key: 'lastReport' } as const, {})
 
+// pending and idle have no color: drawn dim
 const COLOR: Record<string, string> = {
-  pending: 'yellow', running: 'yellow', waiting: 'yellow',
+  running: 'yellow', waiting: 'yellow',
   completed: 'green', failed: 'red', killed: 'red', stopped: 'red',
 }
 
-const ICON: Record<AgentStatus, string> = {
+const ICON: Record<AgentStatus | 'stopped', string> = {
   pending: '…', running: '●', waiting: '◐', idle: '○',
-  completed: '✓', failed: '✗', killed: '✗',
+  completed: '✓', failed: '✗', killed: '✗', stopped: '✗',
 }
 
 export const register: Register = on => {
@@ -61,13 +62,13 @@ export const register: Register = on => {
       <Box flexDirection="row" flexWrap="wrap" columnGap={2}>
         {ordered.map(([a, depth]) => {
           const isWorking = a.status === 'running'
-          // yellow in progress, green passed, red failed; an idle agent shows how its last round ended
-          const outcome = a.status === 'idle' ? ended[a.id] : a.status
-          const color = outcome && COLOR[outcome]
+          // an idle agent shows how its last round ended, by color and icon
+          const state = a.status === 'idle' ? ended[a.id] ?? 'idle' : a.status
+          const color = COLOR[state]
           const tool = isWorking && tools[a.id] ? ` ${tools[a.id]}` : ''
           return (
             <Text key={a.id} wrap="truncate-end" color={color} dimColor={!color}>
-              {'› '.repeat(depth)}{ICON[a.status]} {nameOf(a)}{round(a) > 1 ? ` #${round(a)}` : ''}{tool}
+              {'› '.repeat(depth)}{ICON[state]} {nameOf(a)}{round(a) > 1 ? ` #${round(a)}` : ''}{tool}
             </Text>
           )
         })}
