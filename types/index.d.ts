@@ -10,9 +10,11 @@ export type Clock = number
 export type StartedAt = Record<string, number>
 // agent id -> clock when it last reported
 export type ReportedAt = Record<string, number>
+// agent id -> agents that started a round after it reported last (it may have sent the work back), and when
+export type Returned = Record<string, { at: number; by: string[] }>
 
 declare module 'claude-code' {
   interface PluginState {
-    'squadbar': { lastTool: LastTool; rounds: Rounds; lastReport: LastReport; clock: Clock; startedAt: StartedAt; reportedAt: ReportedAt }
+    'squadbar': { lastTool: LastTool; rounds: Rounds; lastReport: LastReport; clock: Clock; startedAt: StartedAt; reportedAt: ReportedAt; returned: Returned }
   }
 }
