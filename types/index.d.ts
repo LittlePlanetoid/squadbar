@@ -4,9 +4,15 @@ export type LastTool = Record<string, string>
 export type Rounds = Record<string, number>
 // agent id -> how its last round ended
 export type LastReport = Record<string, 'completed' | 'failed' | 'stopped'>
+// event counter, so events can be ordered
+export type Clock = number
+// agent id -> clock when its latest round started (spawn, or first tool call after a report)
+export type StartedAt = Record<string, number>
+// agent id -> clock when it last reported
+export type ReportedAt = Record<string, number>
 
 declare module 'claude-code' {
   interface PluginState {
-    'squadbar': { lastTool: LastTool; rounds: Rounds; lastReport: LastReport }
+    'squadbar': { lastTool: LastTool; rounds: Rounds; lastReport: LastReport; clock: Clock; startedAt: StartedAt; reportedAt: ReportedAt }
   }
 }
