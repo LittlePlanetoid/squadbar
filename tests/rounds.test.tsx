@@ -1,9 +1,9 @@
 import { expect, test } from 'claude-code/testing'
 
 type S = 'pending' | 'running' | 'idle' | 'completed' | 'failed'
-const agent = (id: string, name: string, status: S, parentId?: string) => ({
+const agent = (id: string, name: string, status: S, parentId?: string, startTime = 0) => ({
   id, name, description: name, type: 'general-purpose', status, kind: 'local_agent' as const, parentId,
-  taskStatus: 'running' as const, label: name, startTime: 0, cwd: '/', tokenCount: 0, tokenSamples: [], hasRow: true,
+  taskStatus: 'running' as const, label: name, startTime, cwd: '/', tokenCount: 0, tokenSamples: [], hasRow: true,
 })
 const PROPS = { hasSurvey: false, isCollapsed: false, isWorking: true, maxRows: 3, bodyColumns: 100, scroll: { offset: 0, bodyRows: 2 }, view: {} }
 const report = (agentId: string, status: 'completed' | 'failed' = 'completed') => ({ agentId, subagentType: 'general-purpose', provider: { plugin: 'engine', tier: 'core' as const }, status, text: '' })
@@ -61,6 +61,25 @@ test('a role passed while an earlier one is still on its first round stays green
   expect(await lines()).toEqual(['✓ dev #2 green', '→ ✗ reviewer red'])
   await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'r' }); await $.agent.report(report('r'))
   expect(await lines()).toEqual(['✓ dev #2 green', '→ ✓ reviewer #2 green'])
+})
+
+test('the list out of start order: roles, the latest agent and red all follow start time', async ($, on) => {
+  // newest first, as a list may come: QA (started last) before Review, the re-run Review r2 before the old r
+  let list = [agent('q', 'qa', 'running', undefined, 4), agent('r2', 'reviewer', 'idle', undefined, 3),
+    agent('d', 'dev', 'idle', undefined, 1), agent('r', 'reviewer', 'idle', undefined, 2)]
+  on('agent.list', () => ({ value: list }))
+  on('agent.report', (_, e) => ({ text: e.text }))
+  on('tool.call', () => ({ result: {} }))
+  const lines = async () => {
+    const ui = await $.ui.mount({ plugin: 'squadbar', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+    const t = (await ui.findAll({ type: 'Text' })).map(x => `${x.text} ${x.props.color ?? 'dim'}`); await ui.unmount(); return t
+  }
+  // dev, reviewer r, dev sent back for round 2, a new reviewer r2 passes, then qa starts
+  await $.agent.report(report('d')); await $.agent.report(report('r'))
+  await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'd' }); await $.agent.report(report('d'))
+  await $.agent.report(report('r2'))
+  await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'q' })
+  expect(await lines()).toEqual(['✓ dev #2 green', '→ ✓ reviewer #2 green', '→ ● qa Read yellow'])
 })
 
 test('12 agents wrap whole onto more lines instead of squeezing', async ($, on) => {

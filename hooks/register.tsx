@@ -63,7 +63,8 @@ export const register: Register = on => {
     const ended = await read($, lastReport)
     const started = await read($, startedAt)
     const reported = await read($, reportedAt)
-    const all = await $.agent.list()
+    // start order: the list promises none, and roles, the latest agent of a role and "earlier" all rely on it
+    const all = [...await $.agent.list()].sort((a, b) => a.startTime - b.startTime)
     if (all.length === 0 || e.props.hasSurvey) return next(e)
 
     // one entry per role name: its latest agent, the round counted over every agent of that name
