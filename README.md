@@ -46,8 +46,9 @@ In `/config`, search `layout`:
     └─ … Publish
     ```
 
-    Claude Code scrolls the list when it is taller than the space above the
-    prompt.
+    When the tree is taller than the rows Claude Code gives the band (often
+    only one or two while Claude works), squadbar draws the `line` layout
+    instead, so every agent stays in view.
   - `line`: the same entries on one line, joined by `→`, an agent started by
     another one marked `›`:
 
