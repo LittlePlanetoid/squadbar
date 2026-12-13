@@ -91,7 +91,7 @@ export const register: Register = on => {
     const { Box, Text } = $.ui.resolve(e)
     return (
       <Box flexDirection="row" flexWrap="wrap" columnGap={2}>
-        {ordered.map(([a, depth]) => {
+        {ordered.map(([a, depth], i) => {
           const isWorking = a.status === 'running'
           // an idle agent shows how its last round ended, by color and icon
           let state: keyof typeof ICON = a.status === 'idle' ? ended[a.id] ?? 'idle' : a.status
@@ -100,7 +100,7 @@ export const register: Register = on => {
           const tool = isWorking && tools[a.id] ? ` ${tools[a.id]}` : ''
           return (
             <Text key={a.id} wrap="truncate-end" color={color} dimColor={!color}>
-              {'› '.repeat(depth)}{ICON[state]} {nameOf(a)}{round(a) > 1 ? ` #${round(a)}` : ''}{tool}
+              {depth === 0 && i > 0 ? '→ ' : ''}{'› '.repeat(depth)}{ICON[state]} {nameOf(a)}{round(a) > 1 ? ` #${round(a)}` : ''}{tool}
             </Text>
           )
         })}

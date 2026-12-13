@@ -20,13 +20,13 @@ test('one entry per role, round number only past round 1', async ($, on) => {
 
   // round 1: no number
   await $.tool.call({ tool: 'Edit', file_path: '/a', old_string: 'a', new_string: 'b', agentId: 'd' })
-  expect(await lines()).toEqual(['● dev Edit yellow', '○ reviewer dim', '○ qa dim'])
+  expect(await lines()).toEqual(['● dev Edit yellow', '→ ○ reviewer dim', '→ ○ qa dim'])
 
   // dev and reviewer report round 1, the reviewer requests changes, dev resumed for round 2: reviewer sent back
   await $.agent.report(report('d')); await $.agent.report(report('r'))
   list = [agent('d', 'dev', 'running'), agent('r', 'reviewer', 'idle'), agent('q', 'qa', 'idle')]
   await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'd' })
-  expect(await lines()).toEqual(['● dev #2 Read yellow', '✗ reviewer red', '○ qa dim'])
+  expect(await lines()).toEqual(['● dev #2 Read yellow', '→ ✗ reviewer red', '→ ○ qa dim'])
 
   // round 3: dev reports again, reviewer respawned as a NEW agent of the same name, with a nested helper
   await $.agent.report(report('d'))
@@ -34,12 +34,12 @@ test('one entry per role, round number only past round 1', async ($, on) => {
     agent('r2', 'reviewer', 'running'), agent('h', 'grep-helper', 'running', 'r2')]
   await $.agent.report(report('r', 'failed'))
   await $.tool.call({ tool: 'Grep', pattern: 'x', agentId: 'r2' })
-  expect(await lines()).toEqual(['✓ dev #2 green', '● reviewer #3 Grep yellow', '› ● grep-helper yellow', '○ qa dim'])
+  expect(await lines()).toEqual(['✓ dev #2 green', '→ ● reviewer #3 Grep yellow', '› ● grep-helper yellow', '→ ○ qa dim'])
 
   // reviewer's new agent fails, qa ran and passed
   await $.agent.report(report('r2', 'failed')); await $.agent.report(report('q'))
   list = [agent('d', 'dev', 'idle'), agent('r', 'reviewer', 'completed'), agent('q', 'qa', 'idle'), agent('r2', 'reviewer', 'failed')]
-  expect(await lines()).toEqual(['✓ dev #2 green', '✗ reviewer #3 red', '✓ qa green'])
+  expect(await lines()).toEqual(['✓ dev #2 green', '→ ✗ reviewer #3 red', '→ ✓ qa green'])
 })
 
 test('a role passed while an earlier one is still on its first round stays green, and green again once re-run', async ($, on) => {
@@ -53,14 +53,14 @@ test('a role passed while an earlier one is still on its first round stays green
   }
   await $.tool.call({ tool: 'Edit', file_path: '/a', old_string: 'a', new_string: 'b', agentId: 'd' })
   await $.agent.report(report('r'))
-  expect(await lines()).toEqual(['● dev Edit yellow', '✓ reviewer green'])
+  expect(await lines()).toEqual(['● dev Edit yellow', '→ ✓ reviewer green'])
 
   // dev resumed after the reviewer's report: red; reviewer re-runs and passes: green
   await $.agent.report(report('d')); await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'd' }); await $.agent.report(report('d'))
   list = [agent('d', 'dev', 'idle'), agent('r', 'reviewer', 'idle')]
-  expect(await lines()).toEqual(['✓ dev #2 green', '✗ reviewer red'])
+  expect(await lines()).toEqual(['✓ dev #2 green', '→ ✗ reviewer red'])
   await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'r' }); await $.agent.report(report('r'))
-  expect(await lines()).toEqual(['✓ dev #2 green', '✓ reviewer #2 green'])
+  expect(await lines()).toEqual(['✓ dev #2 green', '→ ✓ reviewer #2 green'])
 })
 
 test('12 agents wrap whole onto more lines instead of squeezing', async ($, on) => {
@@ -78,6 +78,6 @@ test('a pending agent is dim, a stopped round shows ✗ in red', async ($, on) =
   on('agent.report', (_, e) => ({ text: e.text }))
   await $.agent.report({ ...report('s'), status: 'stopped' })
   const ui = await $.ui.mount({ plugin: 'squadbar', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
-  expect((await ui.findAll({ type: 'Text' })).map(t => `${t.text} ${t.props.color ?? 'dim'}`)).toEqual(['… docs dim', '✗ qa red'])
+  expect((await ui.findAll({ type: 'Text' })).map(t => `${t.text} ${t.props.color ?? 'dim'}`)).toEqual(['… docs dim', '→ ✗ qa red'])
   await ui.unmount()
 })
