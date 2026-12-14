@@ -107,8 +107,102 @@ test('a new agent while a run is hidden starts a fresh run: round 1, columns aga
   await $.agent.spawn({ ...SPAWN, description: 'qa' })
   expect(await band(10)).toEqual(['── ', '● qa'])
 
-  // dev resumed after that joins the new run, from round 1
+  // dev resumed after that works in the background, in its own run (#37)
   list.value = [agent('d', 'dev', 'running'), agent('r', 'reviewer', 'idle'), agent('q', 'qa', 'running', 1)]
   await $.tool.call({ tool: 'Edit', file_path: '/a', old_string: 'a', new_string: 'b', agentId: 'd' })
-  expect(await band(10)).toEqual(['┌─ ', '● dev    Edit', '└─ ', '● qa'])
+  expect(await band(10)).toEqual(['── ', '● qa'])
+})
+
+// #37: one run on the band, never mixed. Run 1 (dev, reviewer) finished and cleared, then run 2 (qa) started
+const twoRuns = async ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1]) => {
+  const list = { value: [agent('d', 'dev', 'idle'), agent('r', 'reviewer', 'idle')] }
+  const { band, clock } = setup(on, $, list)
+  on('agent.spawn', (_, e) => ({ model: 'm', agentId: e.resume?.agentId ?? 'q' }))
+  await $.agent.report(report('d')); await $.agent.report(report('r'))
+  await $.prompt.submit(PROMPT)
+  list.value = [...list.value, agent('q', 'qa', 'running', 1)]
+  await $.agent.spawn({ ...SPAWN, description: 'qa' })
+  // an agent resumed with SendMessage, and one reporting
+  const resume = async (id: string) => {
+    await $.agent.spawn({ ...SPAWN, resume: { agentId: id } })
+    list.value = list.value.map(a => (a.id === id ? { ...a, status: 'running' as const } : a))
+    await $.tool.call({ tool: 'Read', file_path: '/a', agentId: id })
+  }
+  const done = (id: string) => { list.value = list.value.map(a => (a.id === id ? { ...a, status: 'idle' as const } : a)); return $.agent.report(report(id)) }
+  return { band, clock, resume, done }
+}
+
+test('an agent of an older run resumed works in the background: not drawn, no round or mark in the shown run', LINE, async ($, on) => {
+  const { band, resume, done } = await twoRuns($, on)
+  await done('q')
+  expect(await band()).toEqual(['✓ qa'])
+  // in one run the reviewer, earlier on the line, starting after qa reported would turn qa red
+  await resume('r')
+  expect(await band()).toEqual(['✓ qa'])
+  await done('r')
+  expect(await band()).toEqual(['✓ qa'])
+})
+
+test('once the shown run clears, the newest run still working in the background takes the band', LINE, async ($, on) => {
+  const { band, resume, done } = await twoRuns($, on)
+  await resume('r')
+  await done('q')
+  expect(await band()).toEqual(['✓ qa'])
+  await $.prompt.submit(PROMPT)
+  expect(await band()).toEqual(['✓ dev', '→ ● reviewer #2 Read'])
+  // then it clears like any run
+  await done('r')
+  await $.prompt.submit(PROMPT)
+  expect(await band()).toEqual([])
+})
+
+test('red marks stay within a run: dev of run 1 resumed after qa of run 2 reported still marks its own reviewer', LINE, async ($, on) => {
+  const { band, resume, done } = await twoRuns($, on)
+  await done('q')
+  await resume('d')
+  await $.prompt.submit(PROMPT)
+  expect(await band()).toEqual(['● dev #2 Read', '→ ✗ reviewer'])
+})
+
+test('a new agent listed before its spawn hook ran is not drawn into the hidden run', LINE, async ($, on) => {
+  const list = { value: [agent('d', 'dev', 'idle'), agent('r', 'reviewer', 'idle')] }
+  const { band } = setup(on, $, list)
+  await $.agent.report(report('d')); await $.agent.report(report('r'))
+  await $.prompt.submit(PROMPT)
+  list.value = [...list.value, agent('q', 'qa', 'running', 1)]
+  expect(await band()).toEqual([])
+})
+
+test('a background team goes on across its turns within two minutes: rounds and marks kept', LINE, async ($, on) => {
+  const { band, clock, resume, done } = await twoRuns($, on)
+  await resume('r')
+  await done('r')
+  // nothing of run 1 works now; dev resumed a minute later is the same run going on
+  await clock.advance(60_000)
+  await resume('d')
+  await done('q')
+  await $.prompt.submit(PROMPT)
+  expect(await band()).toEqual(['● dev #2 Read', '→ ✗ reviewer #2'])
+})
+
+test('a run quiet in the background for two minutes is dropped: never drawn again, its state gone', LINE, async ($, on) => {
+  const { band, clock, resume, done } = await twoRuns($, on)
+  await resume('r')
+  await done('r')
+  await clock.advance(120_000)
+  await done('q')
+  await $.prompt.submit(PROMPT)
+  expect(await band()).toEqual([])
+  // its state is gone: resumed once more, the reviewer starts a run of its own from round 1, no #3
+  await resume('r')
+  expect(await band()).toEqual(['● reviewer Read'])
+})
+
+test('a run quiet in the background, not yet dropped, does not take the band', LINE, async ($, on) => {
+  const { band, resume, done } = await twoRuns($, on)
+  await resume('r')
+  await done('r')
+  await done('q')
+  await $.prompt.submit(PROMPT)
+  expect(await band()).toEqual([])
 })

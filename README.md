@@ -36,6 +36,14 @@ round counts and red marks included. A new agent starts a fresh run instead:
 round counts, red marks and the layout start over, and the old agents stay
 hidden.
 
+The band shows one run only, the newest; runs never mix. An agent of an older
+run that is resumed works in the background, in its own run: it is not drawn,
+and it counts no round and turns no agent red in the run on the band. When the
+run on the band clears, the newest run still working in the background takes
+its place, with its own round counts and marks. A run in the background with
+none of its agents working for two minutes after its last report is dropped for
+good; an agent of it resumed before then carries the run on.
+
 ## Settings
 
 In `/config`, search `layout`:
@@ -54,8 +62,8 @@ In `/config`, search `layout`:
 
     When the tree is taller than the rows Claude Code gives the band (often
     only one or two while Claude works), squadbar draws the `line` layout
-    instead, so every agent stays in view. It then stays on the line until a
-    new run starts, so the layout does not flip on each turn of Claude's.
+    instead, so every agent stays in view. It then stays on the line for the
+    rest of that run, so the layout does not flip on each turn of Claude's.
   - `line`: the same entries on one line, joined by `→`, an agent started by
     another one marked `›`:
 
@@ -89,8 +97,10 @@ marketplace with `LittlePlanetoid/squadbar`, then Add plugin.
 
 - A prompt sent while an agent still runs does not clear the band: the next
   prompt or the two-minute wait after the last one finishes does.
-- An agent of an earlier run resumed after a new run started joins the new
-  run, from round 1.
+- A run in the background still quiet but not yet dropped does not take the
+  band when the run on it clears: only a run still working does.
+- An agent of a dropped run that is resumed starts a run of its own, from
+  round 1; two agents of it resumed apart are two runs.
 - Green means the agent finished its round, not that its result was good: a
   reviewer that asks for changes shows green until the work goes back to an
   earlier role.
