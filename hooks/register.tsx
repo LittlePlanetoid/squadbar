@@ -40,6 +40,10 @@ async function markReturn($: Parameters<typeof read>[0], by: string) {
 }
 
 export const register: Register = (on, options) => {
+  // the band was once too short for the columns tree: the line from then on. Not in $.state: a render hook may not
+  // write it, and only a render knows maxRows. shortcut: a reload forgets it, so the band may switch once more then
+  let squeezed = false
+
   on('agent.spawn', async ($, e, next) => {
     const r = await next(e)
     if (r.agentId) {
@@ -133,8 +137,10 @@ export const register: Register = (on, options) => {
     })
 
     const { Box, Text } = $.ui.resolve(e)
-    // a tree taller than the band's rows would scroll, one row showing while Claude works: draw the line instead
-    if (options.layout === 'columns' && entries.length <= e.props.maxRows) {
+    // a tree taller than the band's rows would scroll, one row showing while Claude works: draw the line instead,
+    // for the rest of the session: maxRows shrinks and grows on each turn of Claude's, and the layout must not flip (#35)
+    if (options.layout === 'columns' && entries.length > e.props.maxRows) squeezed = true
+    if (options.layout === 'columns' && !squeezed) {
       // one row per entry, tree lines as the tree command draws them, then aligned columns
       const more: boolean[] = [] // per depth: does an entry of that level still follow
       const rows = entries.map((x, k) => {
