@@ -1,6 +1,6 @@
 {
   "name": "squadbar",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Above the prompt: every sub-agent of the session and which ones are working now, as a tree or on one line.",
   "author": {
     "name": "LittlePlanetoid"
