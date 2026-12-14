@@ -238,11 +238,22 @@ export const register: Register = (on, options) => {
       return { a, depth, state, color: COLOR[state], round: n > 1 ? `#${n}` : '', tool: a.status === 'running' ? tools[a.id] ?? '' : '' }
     })
 
-    const { Box, Text } = $.ui.resolve(e)
     // a tree taller than the band's rows would scroll, one row showing while Claude works: draw the line instead,
-    // for the rest of the run: maxRows shrinks and grows on each turn of Claude's, and the layout must not flip (#35)
-    if (options.layout === 'columns' && entries.length > e.props.maxRows) squeezed.add(r.shown)
-    if (options.layout === 'columns' && !squeezed.has(r.shown)) {
+    // for the rest of the run: maxRows shrinks and grows on each turn of Claude's, and the layout must not flip (#35).
+    // The title takes a row too
+    if (options.layout === 'columns' && entries.length + 1 > e.props.maxRows) squeezed.add(r.shown)
+    const isLine = options.layout !== 'columns' || squeezed.has(r.shown)
+
+    // which run this is, since others may work in the background: its id, its first agent's task, how many others work.
+    // On the line it shares the row with the entries: the task cut to 30 characters, so it takes little of the row
+    const others = new Set(listed.filter(a => BUSY.includes(a.status)).map(a => runOf(r, a.id)).filter(x => x && x !== r.shown)).size
+    // counted in code points: a cut never splits an emoji
+    const task = [...(all[0].description || all[0].name || '')]
+    const title = [`run ${r.shown}`, isLine && task.length > 30 ? `${task.slice(0, 30).join('').trimEnd()}…` : task.join(''), others ? `+${others} in background` : ''].filter(Boolean).join(' · ')
+
+    const { Box, Text } = $.ui.resolve(e)
+    const heading = <Text key="title" bold dimColor wrap="truncate-end">{title}</Text>
+    if (!isLine) {
       // one row per entry, tree lines as the tree command draws them, then aligned columns
       const more: boolean[] = [] // per depth: does an entry of that level still follow
       const rows = entries.map((x, k) => {
@@ -258,6 +269,7 @@ export const register: Register = (on, options) => {
       const rw = Math.max(...rows.map(r => r.round.length))
       return (
         <Box flexDirection="column">
+          {heading}
           {rows.map(r => (
             <Box key={r.a.id} flexDirection="row">
               <Text dimColor>{r.tree}</Text>
@@ -271,6 +283,7 @@ export const register: Register = (on, options) => {
     }
     return (
       <Box flexDirection="row" flexWrap="wrap" columnGap={2}>
+        {heading}
         {entries.map((x, k) => (
           <Text key={x.a.id} wrap="truncate-end" color={x.color} dimColor={!x.color}>
             {x.depth === 0 && k > 0 ? '→ ' : ''}{'› '.repeat(x.depth)}{ICON[x.state]} {nameOf(x.a)}{x.round ? ` ${x.round}` : ''}{x.tool ? ` ${x.tool}` : ''}

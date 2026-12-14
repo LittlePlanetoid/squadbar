@@ -7,6 +7,8 @@ const agent = (id: string, name: string, status: S, startTime = 0) => ({
   taskStatus: 'running' as const, label: name, startTime, cwd: '/', tokenCount: 0, tokenSamples: [], hasRow: true,
 })
 const LINE = { options: { layout: 'line' } } as const
+// the run's title, bold, checked in its own tests: the rest leave it aside
+const notTitle = (t: { props: { bold?: boolean } }) => !t.props.bold
 const PROPS = { hasSurvey: false, isCollapsed: false, isWorking: true, maxRows: 3, bodyColumns: 100, scroll: { offset: 0, bodyRows: 2 }, view: {} }
 // a prompt the person typed
 const PROMPT = { text: 'next task', wait: false, origin: { kind: 'composer' } } as const
@@ -22,7 +24,7 @@ const setup = (on: Parameters<TestBody>[1], $: Parameters<TestBody>[0], list: { 
   on('prompt.submit', (_, e) => ({ text: e.text }))
   const band = async (maxRows = 3) => {
     const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: { ...PROPS, maxRows } })
-    const t = (await ui.findAll({ type: 'Text' })).map(x => x.text); await ui.unmount(); return t
+    const t = (await ui.findAll({ type: 'Text' })).filter(notTitle).map(x => x.text); await ui.unmount(); return t
   }
   return { band, clock }
 }
@@ -286,4 +288,17 @@ test('a resumed round seen only by a tool call starts the two minutes: an agent 
   expect(await band()).toEqual(['✗ dev', '→ ✓ reviewer'])
   await clock.advance(100_000)
   expect(await band()).toEqual([])
+})
+
+test('the title counts the other runs working in the background', LINE, async ($, on) => {
+  const { resume, done } = await twoRuns($, on)
+  const title = async () => {
+    const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+    const t = (await ui.findAll({ type: 'Text' }))[0]?.text; await ui.unmount(); return t
+  }
+  expect(await title()).toBe('run 2 · qa')
+  await resume('r')
+  expect(await title()).toBe('run 2 · qa · +1 in background')
+  await done('r')
+  expect(await title()).toBe('run 2 · qa')
 })
