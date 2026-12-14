@@ -10,7 +10,7 @@ const startedAt = atom({ plugin: 'squadview', key: 'startedAt' } as const, {})
 const reportedAt = atom({ plugin: 'squadview', key: 'reportedAt' } as const, {})
 const returned = atom({ plugin: 'squadview', key: 'returned' } as const, {})
 const seen = atom({ plugin: 'squadview', key: 'seen' } as const, {})
-const runs = atom({ plugin: 'squadview', key: 'runs' } as const, { shown: 1, isHidden: false, last: 1, of: {} })
+const runs = atom({ plugin: 'squadview', key: 'runs' } as const, { shown: 1, isHidden: false, last: 1, main: 1, of: {}, leftAt: {} })
 
 // how long a finished run stays on the band with nothing running, unless the person sends a prompt first
 const QUIET_MS = 2 * 60 * 1000
@@ -49,9 +49,9 @@ async function markReturn($: Parameters<typeof read>[0], by: string) {
   await update($, returned, m => ({ ...m, [last]: { at, by: [...((m[last]?.at ?? 0) > (reports[last] ?? 0) ? m[last]?.by ?? [] : []), by] } }))
 }
 
-// the run an agent is in: one no event named yet is in the shown run, or in none while that is hidden (its agents
-// were all named when it was hidden); 0, none, as when its run was dropped
-const runOf = (r: Runs, id: string) => r.of[id] ?? (r.isHidden ? 0 : r.shown)
+// the run an agent is in: one no event named yet is in the shown run while that is the main one on the band, else in
+// none (a hidden run's agents were all named when it was hidden); 0, none, as when its run was dropped
+const runOf = (r: Runs, id: string) => r.of[id] ?? (r.isHidden || r.shown !== r.main ? 0 : r.shown)
 
 // a run is over for good: its agents' state goes, and they leave it, so it is never drawn again
 async function drop($: Parameters<typeof read>[0], run: number) {
@@ -72,13 +72,15 @@ async function drop($: Parameters<typeof read>[0], run: number) {
 async function join($: EngineInterface, id: string, parent?: string) {
   const r = await read($, runs)
   const p = parent === undefined ? 0 : runOf(r, parent)
-  // in no run (new while the shown run is hidden, or its run dropped): a new run of its own
+  // in no run (new while the main run is not on the band, or its run dropped): a new run of its own
   const run = (r.of[id] ?? (p || runOf(r, id))) || r.last + 1
-  // the shown run comes back; while it is hidden, any other run working takes the band. Else it works in the background
-  const shown = run === r.shown || r.isHidden ? run : r.shown
+  // a new agent in no run, not one of a dropped run, starts the main run: the newest, always on the band
+  const main = r.of[id] === undefined && run > r.last ? run : r.main
+  // the main run and the shown one come back; while the band is hidden, any other run working takes it. Else background
+  const shown = run === main || run === r.shown || r.isHidden ? run : r.shown
   if (r.of[id] === run && shown === r.shown && !r.isHidden) return
-  await update($, runs, x => ({ shown, isHidden: shown === run ? false : x.isHidden, last: Math.max(x.last, run), of: { ...x.of, [id]: run } }))
-  if (shown !== r.shown) await arm($, r.shown)
+  await update($, runs, x => ({ ...x, shown, isHidden: shown === run ? false : x.isHidden, last: Math.max(x.last, run), main, of: { ...x.of, [id]: run } }))
+  if (shown !== r.shown) await leave($, r.shown)
 }
 
 // the shown run is over: the newest run still working in the background takes the band, else the band is hidden,
@@ -89,20 +91,28 @@ async function clearRun($: EngineInterface) {
   if (live.some(a => runOf(r, a.id) === r.shown && BUSY.includes(a.status))) return
   const next = Math.max(0, ...live.filter(a => BUSY.includes(a.status)).map(a => runOf(r, a.id)))
   if (r.isHidden && !next) return
-  // agents no event named yet stay in the run that was shown
-  await update($, runs, x => ({ ...x, shown: next || x.shown, isHidden: !next, of: { ...Object.fromEntries(live.map(a => [a.id, x.shown])), ...x.of } }))
-  if (next) await arm($, r.shown)
+  // agents no event named yet stay in the run that was shown; none pinned to 0, which means dropped: they join by parent
+  await update($, runs, x => ({ ...x, shown: next || x.shown, isHidden: !next, of: { ...Object.fromEntries(live.filter(a => runOf(x, a.id)).map(a => [a.id, runOf(x, a.id)])), ...x.of } }))
+  if (next) await leave($, r.shown)
 }
 
-// the clock of a run's latest spawn, report or resumed round
+// a run goes to the background: its two minutes start again from now
+async function leave($: EngineInterface, run: number) {
+  const t = await tick($)
+  await update($, runs, x => ({ ...x, leftAt: { ...x.leftAt, [run]: t } }))
+  await arm($, run)
+}
+
+// the clock of a run's latest spawn, report, resumed round or leaving the band
 async function latest($: Parameters<typeof read>[0], run: number) {
   const [r, s, p] = [await read($, runs), await read($, startedAt), await read($, reportedAt)]
-  return Math.max(0, ...[...Object.keys(s), ...Object.keys(p)].filter(id => runOf(r, id) === run).map(id => Math.max(s[id] ?? 0, p[id] ?? 0)))
+  return Math.max(r.leftAt[run] ?? 0, ...[...Object.keys(s), ...Object.keys(p)].filter(id => runOf(r, id) === run).map(id => Math.max(s[id] ?? 0, p[id] ?? 0)))
 }
 
 // shortcut: a reload loses pending timers, so only the next prompt clears then; arm again at session.start if that matters
 // QUIET_MS on, if the run had nothing since (no spawn, report or resumed round) and nothing of it works: the shown run
-// clears, one in the background (decision 11) is over and dropped
+// clears, one in the background (decision 11) is over and dropped. Still working: look again then, so an agent
+// killed without a report still ends its run
 async function arm($: EngineInterface, run: number) {
   const t = await latest($, run)
   $.clock.after(QUIET_MS, () => { quiet($, run, t).catch(() => {}) })
@@ -110,8 +120,8 @@ async function arm($: EngineInterface, run: number) {
 async function quiet($: EngineInterface, run: number, t: number) {
   if ((await latest($, run)) !== t) return
   const r = await read($, runs)
-  if (run === r.shown) return clearRun($)
-  if (!(await $.agent.list()).some(a => runOf(r, a.id) === run && BUSY.includes(a.status))) await drop($, run)
+  if ((await $.agent.list()).some(a => runOf(r, a.id) === run && BUSY.includes(a.status))) return arm($, run)
+  return run === r.shown ? clearRun($) : drop($, run)
 }
 
 export const register: Register = (on, options) => {
@@ -132,6 +142,7 @@ export const register: Register = (on, options) => {
       const t = await tick($)
       await update($, startedAt, m => ({ ...m, [r.agentId as string]: t }))
       await markReturn($, r.agentId)
+      await arm($, runOf(await read($, runs), r.agentId))
     }
     return r
   }).catch(($, e, next) => next(e)) // a failed state write never blocks the agent
@@ -165,6 +176,7 @@ export const register: Register = (on, options) => {
         const t = await tick($)
         await update($, startedAt, m => ({ ...m, [id]: t }))
         await markReturn($, id)
+        await arm($, runOf(await read($, runs), id))
       }
     }
     return next(e)

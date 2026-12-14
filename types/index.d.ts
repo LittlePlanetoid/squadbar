@@ -15,8 +15,10 @@ export type Returned = Record<string, { at: number; by: string[] }>
 // agent id -> what the tree draws of an agent that reported, kept once the host drops it from the list
 export type Seen = Record<string, { id: string; name?: string; description: string; parentId?: string; startTime: number }>
 // the runs: the band draws one, shown (hidden once it is over, until one of its agents works again or another run
-// takes the band); the rest work in the background. of: agent id -> its run, 0 once its run was dropped; last: newest id
-export type Runs = { shown: number; isHidden: boolean; last: number; of: Record<string, number> }
+// takes the band); the rest work in the background. of: agent id -> its run, 0 once its run was dropped; last: newest id;
+// main: the run of the newest agent started in no run, the one new agents join and that always takes the band;
+// leftAt: run -> clock when it last left the band for the background
+export type Runs = { shown: number; isHidden: boolean; last: number; main: number; of: Record<string, number>; leftAt: Record<number, number> }
 
 declare module 'claude-code' {
   interface PluginState {

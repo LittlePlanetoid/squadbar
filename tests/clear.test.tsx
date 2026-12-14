@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
-type S = 'pending' | 'running' | 'idle'
+type S = 'pending' | 'running' | 'idle' | 'killed'
 const agent = (id: string, name: string, status: S, startTime = 0) => ({
   id, name, description: name, type: 'general-purpose', status, kind: 'local_agent' as const,
   taskStatus: 'running' as const, label: name, startTime, cwd: '/', tokenCount: 0, tokenSamples: [], hasRow: true,
@@ -117,7 +117,7 @@ test('a new agent while a run is hidden starts a fresh run: round 1, columns aga
 const twoRuns = async ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1]) => {
   const list = { value: [agent('d', 'dev', 'idle'), agent('r', 'reviewer', 'idle')] }
   const { band, clock } = setup(on, $, list)
-  on('agent.spawn', (_, e) => ({ model: 'm', agentId: e.resume?.agentId ?? 'q' }))
+  on('agent.spawn', (_, e) => ({ model: 'm', agentId: e.resume?.agentId ?? e.description![0] }))
   await $.agent.report(report('d')); await $.agent.report(report('r'))
   await $.prompt.submit(PROMPT)
   list.value = [...list.value, agent('q', 'qa', 'running', 1)]
@@ -129,7 +129,12 @@ const twoRuns = async ($: Parameters<TestBody>[0], on: Parameters<TestBody>[1]) 
     await $.tool.call({ tool: 'Read', file_path: '/a', agentId: id })
   }
   const done = (id: string) => { list.value = list.value.map(a => (a.id === id ? { ...a, status: 'idle' as const } : a)); return $.agent.report(report(id)) }
-  return { band, clock, resume, done }
+  // a new agent, its id the first letter of its name
+  const spawn = async (name: string, parentAgentId?: string) => {
+    list.value = [...list.value, agent(name[0], name, 'running', 5)]
+    await $.agent.spawn({ ...SPAWN, description: name, ...(parentAgentId ? { parentAgentId } : {}) })
+  }
+  return { band, clock, resume, done, spawn, list }
 }
 
 test('an agent of an older run resumed works in the background: not drawn, no round or mark in the shown run', LINE, async ($, on) => {
@@ -204,5 +209,81 @@ test('a run quiet in the background, not yet dropped, does not take the band', L
   await done('r')
   await done('q')
   await $.prompt.submit(PROMPT)
+  expect(await band()).toEqual([])
+})
+
+test('the newest run resumed takes the band back from an older one that took the hidden band', LINE, async ($, on) => {
+  const { band, resume, done } = await twoRuns($, on)
+  await done('q'); await $.prompt.submit(PROMPT)
+  await resume('r')
+  expect(await band()).toEqual(['✓ dev', '→ ● reviewer #2 Read'])
+  await resume('q')
+  expect(await band()).toEqual(['● qa #2 Read'])
+})
+
+test('a new agent while an older run took the band starts a new run, on the band', LINE, async ($, on) => {
+  const { band, resume, done, spawn } = await twoRuns($, on)
+  await resume('d'); await done('q'); await $.prompt.submit(PROMPT)
+  expect(await band()).toEqual(['● dev #2 Read', '→ ✗ reviewer'])
+  await spawn('planner')
+  expect(await band()).toEqual(['● planner'])
+})
+
+test('a helper spawned by a background agent stays in its run, not drawn', LINE, async ($, on) => {
+  const { band, resume, spawn } = await twoRuns($, on)
+  await resume('r')
+  await spawn('helper', 'r')
+  await $.tool.call({ tool: 'Grep', pattern: 'x', agentId: 'h' })
+  expect(await band()).toEqual(['● qa'])
+})
+
+test('a background run whose agent was killed without a report is dropped two minutes on', LINE, async ($, on) => {
+  const { band, clock, resume, done, list } = await twoRuns($, on)
+  await resume('r')
+  // still working when its first two minutes are up; killed after that, dropped two minutes later
+  await clock.advance(130_000)
+  list.value = list.value.map(a => (a.id === 'r' ? { ...a, status: 'killed' as const } : a))
+  await clock.advance(120_000)
+  await done('q'); await $.prompt.submit(PROMPT)
+  expect(await band()).toEqual([])
+  // dropped: resumed, the reviewer starts a run of its own, no #2
+  await resume('r')
+  expect(await band()).toEqual(['● reviewer Read'])
+})
+
+test('leaving the band starts a run\'s two minutes again: the newest run resumed then takes the band back', LINE, async ($, on) => {
+  const { band, clock, resume, done } = await twoRuns($, on)
+  await done('q')
+  await clock.advance(30_000)
+  await $.prompt.submit(PROMPT)
+  await resume('r')
+  // two minutes after qa reported, but not after its run left the band
+  await clock.advance(100_000)
+  await resume('q')
+  expect(await band()).toEqual(['● qa #2 Read'])
+})
+
+test('a helper listed before its spawn hook, while an older run is on the band, joins its parent\'s run', LINE, async ($, on) => {
+  const { band, resume, done, list } = await twoRuns($, on)
+  await resume('d'); await done('q'); await $.prompt.submit(PROMPT)
+  list.value = [...list.value, { ...agent('h', 'helper', 'running', 5), parentId: 'd' }]
+  await done('d'); await $.prompt.submit(PROMPT)
+  await $.agent.spawn({ ...SPAWN, description: 'helper', parentAgentId: 'd' })
+  await $.tool.call({ tool: 'Grep', pattern: 'x', agentId: 'h' })
+  expect(await band()).toEqual(['✓ dev #2', '› ● helper Grep', '→ ✗ reviewer'])
+})
+
+test('a resumed round seen only by a tool call starts the two minutes: an agent killed then still clears the band', LINE, async ($, on) => {
+  const list = { value: [agent('d', 'dev', 'idle'), agent('r', 'reviewer', 'idle')] }
+  const { band, clock } = setup(on, $, list)
+  await $.agent.report(report('r')); await $.agent.report(report('d'))
+  await clock.advance(100_000)
+  list.value = [agent('d', 'dev', 'running'), agent('r', 'reviewer', 'idle')]
+  await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'd' })
+  await clock.advance(10_000)
+  list.value = [agent('d', 'dev', 'killed'), agent('r', 'reviewer', 'idle')]
+  await clock.advance(10_000)
+  expect(await band()).toEqual(['✗ dev', '→ ✓ reviewer'])
+  await clock.advance(100_000)
   expect(await band()).toEqual([])
 })

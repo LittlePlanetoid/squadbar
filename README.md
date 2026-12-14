@@ -32,19 +32,23 @@ publisher finishes after QA.
 squadview shows only when the session has sub-agents, and redraws each time one
 starts, calls a tool or reports back. Once no agent is running, waiting or
 pending, the finished run stays on screen until you send your next prompt, or
-for two minutes after the last agent's report, whichever comes first; then the
-band clears. If one of its agents is resumed, the run comes back as it was,
-round counts and red marks included. A new agent starts a fresh run instead:
-round counts, red marks and the layout start over, and the old agents stay
-hidden.
+for two minutes after its last spawn, report or resumed round with nothing
+running, whichever comes first; then the band clears. If one of its agents is
+resumed, the run comes back as it was, round counts and red marks included. A
+new agent starts a fresh run instead: round counts, red marks and the layout
+start over, and the old agents stay hidden.
 
-The band shows one run only, the newest; runs never mix. An agent of an older
-run that is resumed works in the background, in its own run: it is not drawn,
-and it counts no round and turns no agent red in the run on the band. When the
-run on the band clears, the newest run still working in the background takes
-its place, with its own round counts and marks. A run in the background with
-none of its agents working for two minutes after its last report is dropped for
-good; an agent of it resumed before then carries the run on.
+The band shows one run only, the newest one Claude started; runs never mix. An
+agent of an older run that is resumed works in the background, in its own run,
+unless the band is hidden: then its run takes the band. In the background it is
+not drawn, and it counts no round and turns no agent red in the run on the band.
+When the run on the band clears, the newest run still working in the background
+takes its place, with its own round counts and marks, until the newest run works
+again or a new agent starts a new run: either takes the band back. A run in the
+background with none of its agents working is dropped for good two minutes after
+its last spawn, report or resumed round, or after it left the band if that came
+later; an agent of it resumed before then carries the run on. An agent stopped
+without a report counts as no longer working.
 
 ## Settings
 
