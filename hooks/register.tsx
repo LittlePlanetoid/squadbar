@@ -8,6 +8,7 @@ const clock = atom({ plugin: 'squadbar', key: 'clock' } as const, 0)
 const startedAt = atom({ plugin: 'squadbar', key: 'startedAt' } as const, {})
 const reportedAt = atom({ plugin: 'squadbar', key: 'reportedAt' } as const, {})
 const returned = atom({ plugin: 'squadbar', key: 'returned' } as const, {})
+const seen = atom({ plugin: 'squadbar', key: 'seen' } as const, {})
 
 // pending and idle have no color: drawn dim
 const COLOR: Record<string, string> = {
@@ -55,6 +56,8 @@ export const register: Register = (on, options) => {
     // counted per role name here, not over the list when drawn: a finished agent may leave the list
     const me = (await $.agent.list()).find(a => a.id === e.agentId)
     const role = me ? me.name ?? me.description : e.agentId
+    // kept so the agent stays in the tree after the host drops it from the list
+    if (me) await update($, seen, m => ({ ...m, [me.id]: { id: me.id, name: me.name, description: me.description, parentId: me.parentId, startTime: me.startTime } }))
     // each write redraws: the report time goes first, so no redraw counts the round both reported and running
     const t = await tick($)
     await update($, reportedAt, m => ({ ...m, [e.agentId]: t }))
@@ -86,7 +89,10 @@ export const register: Register = (on, options) => {
     const started = await read($, startedAt)
     const reported = await read($, reportedAt)
     // start order: the list promises none, and roles, the latest agent of a role and "earlier" all rely on it
-    const all = [...await $.agent.list()].sort((a, b) => a.startTime - b.startTime)
+    const live = await $.agent.list()
+    const gone = Object.values(await read($, seen)).filter(a => !live.some(l => l.id === a.id))
+    // an agent the host dropped has finished: idle, so it shows how its last round ended
+    const all = [...live, ...gone.map(a => ({ ...a, status: 'idle' as const }))].sort((a, b) => a.startTime - b.startTime)
     if (all.length === 0 || e.props.hasSurvey) return next(e)
 
     // one entry per role name: its latest agent, the round counted over every agent of that name
