@@ -1,12 +1,12 @@
 {
   "name": "squadview",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Above the prompt: every sub-agent of the session and which ones are working now, as a tree or on one line.",
   "author": {
     "name": "LittlePlanetoid"
   },
   "license": "MIT",
-  "repository": "https://github.com/LittlePlanetoid/squadbar",
+  "repository": "https://github.com/LittlePlanetoid/squadview",
   "types": "./types/index.d.ts",
   "userConfig": {
     "layout": {

@@ -66,7 +66,7 @@ In `/config`, search `layout`:
 At the prompt of a Claude Code terminal session:
 
 ```
-/plugin install squadview --marketplace LittlePlanetoid/squadbar
+/plugin install squadview --marketplace LittlePlanetoid/squadview
 ```
 
 Answer `y` to add the marketplace, then pick a scope (user is first).
@@ -74,11 +74,11 @@ Answer `y` to add the marketplace, then pick a scope (user is first).
 From a shell:
 
 ```
-claude plugin install squadview --marketplace LittlePlanetoid/squadbar
+claude plugin install squadview --marketplace LittlePlanetoid/squadview
 ```
 
 In the desktop app: click + next to the prompt box, then Plugins, Add
-marketplace with `LittlePlanetoid/squadbar`, then Add plugin.
+marketplace with `LittlePlanetoid/squadview`, then Add plugin.
 
 ## Limits
 
