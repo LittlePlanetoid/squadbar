@@ -1,14 +1,14 @@
 import { atom, read, update } from 'claude-code'
 import type { AgentStatus, Register } from 'claude-code'
 
-const lastTool = atom({ plugin: 'squadbar', key: 'lastTool' } as const, {})
-const rounds = atom({ plugin: 'squadbar', key: 'rounds' } as const, {})
-const lastReport = atom({ plugin: 'squadbar', key: 'lastReport' } as const, {})
-const clock = atom({ plugin: 'squadbar', key: 'clock' } as const, 0)
-const startedAt = atom({ plugin: 'squadbar', key: 'startedAt' } as const, {})
-const reportedAt = atom({ plugin: 'squadbar', key: 'reportedAt' } as const, {})
-const returned = atom({ plugin: 'squadbar', key: 'returned' } as const, {})
-const seen = atom({ plugin: 'squadbar', key: 'seen' } as const, {})
+const lastTool = atom({ plugin: 'squadview', key: 'lastTool' } as const, {})
+const rounds = atom({ plugin: 'squadview', key: 'rounds' } as const, {})
+const lastReport = atom({ plugin: 'squadview', key: 'lastReport' } as const, {})
+const clock = atom({ plugin: 'squadview', key: 'clock' } as const, 0)
+const startedAt = atom({ plugin: 'squadview', key: 'startedAt' } as const, {})
+const reportedAt = atom({ plugin: 'squadview', key: 'reportedAt' } as const, {})
+const returned = atom({ plugin: 'squadview', key: 'returned' } as const, {})
+const seen = atom({ plugin: 'squadview', key: 'seen' } as const, {})
 
 // pending and idle have no color: drawn dim
 const COLOR: Record<string, string> = {
@@ -119,8 +119,10 @@ export const register: Register = (on, options) => {
     // started a round. The sender turns red, the roles in between go back to pending, until they run again
     const roots = ordered.filter(([, d]) => d === 0).map(([a]) => nameOf(a))
     const at = (id: string) => { const x = all.find(y => y.id === id); return x ? roots.indexOf(nameOf(x)) : -1 }
+    // a role later on the line reporting after the return means the work moved past the sender again
+    const resolved = (r: { from: string, at: number }) => all.some(x => at(x.id) > at(r.from) && (reported[x.id] ?? 0) > r.at)
     const returns = Object.entries(back).flatMap(([from, b]) => b.by.map(by => ({ from, to: at(by), at: b.at })))
-      .filter(r => r.to >= 0 && r.to < at(r.from))
+      .filter(r => r.to >= 0 && r.to < at(r.from) && !resolved(r))
     const since = (a: typeof all[number]) => returns.filter(r => r.at > (reported[a.id] ?? 0))
     const sentBack = (a: typeof all[number]) => since(a).some(r => r.from === a.id)
     const between = (a: typeof all[number]) => since(a).some(r => r.to < at(a.id) && at(a.id) < at(r.from))
