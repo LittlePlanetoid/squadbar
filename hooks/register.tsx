@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { AgentStatus, Register } from 'claude-code'
+import type { AgentStatus, EngineInterface, Register } from 'claude-code'
 
 const lastTool = atom({ plugin: 'squadview', key: 'lastTool' } as const, {})
 const rounds = atom({ plugin: 'squadview', key: 'rounds' } as const, {})
@@ -9,6 +9,13 @@ const startedAt = atom({ plugin: 'squadview', key: 'startedAt' } as const, {})
 const reportedAt = atom({ plugin: 'squadview', key: 'reportedAt' } as const, {})
 const returned = atom({ plugin: 'squadview', key: 'returned' } as const, {})
 const seen = atom({ plugin: 'squadview', key: 'seen' } as const, {})
+const hidden = atom({ plugin: 'squadview', key: 'hidden' } as const, {})
+
+// how long a finished run stays on the band with nothing running, unless the person sends a prompt first
+const QUIET_MS = 2 * 60 * 1000
+const BUSY: readonly string[] = ['running', 'waiting', 'pending']
+// prompts the person sent; any other origin (a task notification, a plugin) is no sign they moved on
+const PERSON: readonly string[] = ['composer', 'bridge', 'sdk']
 
 // pending and idle have no color: drawn dim
 const COLOR: Record<string, string> = {
@@ -39,14 +46,52 @@ async function markReturn($: Parameters<typeof read>[0], by: string) {
   await update($, returned, m => ({ ...m, [last]: { at, by: [...((m[last]?.at ?? 0) > (reports[last] ?? 0) ? m[last]?.by ?? [] : []), by] } }))
 }
 
+// the run is over: hide it, every agent listed or seen, its state kept in case it goes on. Not while one works.
+// Takes the full $, not the state-only one: it lists the agents
+async function clearRun($: EngineInterface) {
+  const live = await $.agent.list()
+  const hide = await read($, hidden)
+  if (live.some(a => BUSY.includes(a.status))) return
+  const ids = [...live.map(a => a.id), ...Object.keys(await read($, seen))].filter(id => !hide[id])
+  if (ids.length > 0) await update($, hidden, m => ({ ...m, ...Object.fromEntries(ids.map(id => [id, 'run'] as const)) }))
+}
+
+// an agent hidden works again: the hidden run comes back whole. One of an old run joins the current one alone
+async function show($: Parameters<typeof read>[0], id: string) {
+  const h = (await read($, hidden))[id]
+  if (h) await update($, hidden, m => Object.fromEntries(Object.entries(m).filter(([k, v]) => v === 'old' && k !== id)))
+}
+
+// a new agent while a run is hidden starts a new run: the hidden one is dropped for good. True when it was
+async function newRun($: Parameters<typeof read>[0]) {
+  if (!Object.values(await read($, hidden)).includes('run')) return false
+  await update($, hidden, m => Object.fromEntries(Object.keys(m).map(k => [k, 'old'] as const)))
+  await update($, seen, () => ({}))
+  await update($, lastTool, () => ({}))
+  await update($, rounds, () => ({}))
+  await update($, lastReport, () => ({}))
+  await update($, startedAt, () => ({}))
+  await update($, reportedAt, () => ({}))
+  await update($, returned, () => ({}))
+  return true
+}
+
 export const register: Register = (on, options) => {
-  // the band was once too short for the columns tree: the line from then on. Not in $.state: a render hook may not
+  // the band was once too short for the columns tree: the line until a new run. Not in $.state: a render hook may not
   // write it, and only a render knows maxRows. shortcut: a reload forgets it, so the band may switch once more then
   let squeezed = false
+
+  on('prompt.submit', async ($, e, next) => {
+    if (PERSON.includes(e.origin.kind)) await clearRun($)
+    return next(e)
+  }).catch(($, e, next) => next(e))
 
   on('agent.spawn', async ($, e, next) => {
     const r = await next(e)
     if (r.agentId) {
+      // a resumed agent of the hidden run brings it back first, so it is no new run
+      await show($, r.agentId)
+      if (await newRun($)) squeezed = false
       await update($, lastTool, m => ({ ...m, [r.agentId as string]: '' }))
       const t = await tick($)
       await update($, startedAt, m => ({ ...m, [r.agentId as string]: t }))
@@ -56,6 +101,7 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e)) // a failed state write never blocks the agent
 
   on('agent.report', async ($, e, next) => {
+    await show($, e.agentId)
     await update($, lastTool, m => ({ ...m, [e.agentId]: '' }))
     // counted per role name here, not over the list when drawn: a finished agent may leave the list
     const me = (await $.agent.list()).find(a => a.id === e.agentId)
@@ -67,12 +113,18 @@ export const register: Register = (on, options) => {
     await update($, reportedAt, m => ({ ...m, [e.agentId]: t }))
     await update($, rounds, m => ({ ...m, [role]: (m[role] ?? 0) + 1 }))
     await update($, lastReport, m => ({ ...m, [e.agentId]: e.status }))
+    // shortcut: a reload loses pending timers, so only the next prompt clears then; arm again at session.start if that matters
+    // quiet for QUIET_MS: no spawn, report or resumed round since (the clock still at t) and nothing busy
+    $.clock.after(QUIET_MS, () => {
+      read($, clock).then(c => (c === t ? clearRun($) : undefined)).catch(() => {})
+    })
     return next(e)
   }).catch(($, e, next) => next(e))
 
   on('tool.call', async ($, e, next) => {
     const id = e.agentId
     if (id) {
+      await show($, id)
       await update($, lastTool, m => ({ ...m, [id]: e.tool }))
       // first tool call since its last report: the agent was resumed for a new round
       const [s, r] = [(await read($, startedAt))[id] ?? 0, (await read($, reportedAt))[id] ?? 0]
@@ -93,8 +145,13 @@ export const register: Register = (on, options) => {
     const started = await read($, startedAt)
     const reported = await read($, reportedAt)
     // start order: the list promises none, and roles, the latest agent of a role and "earlier" all rely on it
-    const live = await $.agent.list()
-    const gone = Object.values(await read($, seen)).filter(a => !live.some(l => l.id === a.id))
+    // a hidden run comes back whole once one of its agents works again; an old run's agent only by itself
+    const hide = await read($, hidden)
+    const listed = await $.agent.list()
+    const resumed = listed.some(a => hide[a.id] && BUSY.includes(a.status))
+    const shown = (id: string, busy: boolean) => !hide[id] || (hide[id] === 'run' ? resumed : busy)
+    const live = listed.filter(a => shown(a.id, BUSY.includes(a.status)))
+    const gone = Object.values(await read($, seen)).filter(a => !listed.some(l => l.id === a.id) && shown(a.id, false))
     // an agent the host dropped has finished: idle, so it shows how its last round ended
     const all = [...live, ...gone.map(a => ({ ...a, status: 'idle' as const }))].sort((a, b) => a.startTime - b.startTime)
     if (all.length === 0 || e.props.hasSurvey) return next(e)
@@ -138,7 +195,7 @@ export const register: Register = (on, options) => {
 
     const { Box, Text } = $.ui.resolve(e)
     // a tree taller than the band's rows would scroll, one row showing while Claude works: draw the line instead,
-    // for the rest of the session: maxRows shrinks and grows on each turn of Claude's, and the layout must not flip (#35)
+    // until a new run starts: maxRows shrinks and grows on each turn of Claude's, and the layout must not flip (#35)
     if (options.layout === 'columns' && entries.length > e.props.maxRows) squeezed = true
     if (options.layout === 'columns' && !squeezed) {
       // one row per entry, tree lines as the tree command draws them, then aligned columns
