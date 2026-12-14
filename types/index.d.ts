@@ -17,6 +17,6 @@ export type Seen = Record<string, { id: string; name?: string; description: stri
 
 declare module 'claude-code' {
   interface PluginState {
-    'squadbar': { lastTool: LastTool; rounds: Rounds; lastReport: LastReport; clock: Clock; startedAt: StartedAt; reportedAt: ReportedAt; returned: Returned; seen: Seen }
+    'squadview': { lastTool: LastTool; rounds: Rounds; lastReport: LastReport; clock: Clock; startedAt: StartedAt; reportedAt: ReportedAt; returned: Returned; seen: Seen }
   }
 }

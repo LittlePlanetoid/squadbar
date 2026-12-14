@@ -18,7 +18,7 @@ test('working agent shows its tool, the idle one without', LINE, async ($, on) =
   await $.agent.report({ agentId: 'a2', subagentType: 'general-purpose', provider: { plugin: 'engine', tier: 'core' }, status: 'completed', text: '' })
 
   for (const surface of ['terminal', 'desktop'] as const) {
-    const ui = await $.ui.mount({ plugin: 'squadbar', surface, component: 'AbovePrompt', props: { hasSurvey: false, isCollapsed: false, isWorking: true, maxRows: 3, bodyColumns: 100, scroll: { offset: 0, bodyRows: 3 }, view: {} } })
+    const ui = await $.ui.mount({ plugin: 'squadview', surface, component: 'AbovePrompt', props: { hasSurvey: false, isCollapsed: false, isWorking: true, maxRows: 3, bodyColumns: 100, scroll: { offset: 0, bodyRows: 3 }, view: {} } })
     expect((await ui.find({ type: 'Text', text: /dev/ }))?.text).toBe('● dev Bash')
     expect((await ui.find({ type: 'Text', text: /reviewer/ }))?.text).toBe('→ ✓ reviewer')
     await ui.unmount()
@@ -27,7 +27,7 @@ test('working agent shows its tool, the idle one without', LINE, async ($, on) =
 
 test('layout setting: line draws the line', { options: { layout: 'line' } }, async ($, on) => {
   on('agent.list', () => ({ value: [agent('a', 'dev', 'running')] }))
-  const ui = await $.ui.mount({ plugin: 'squadbar', surface: 'terminal', component: 'AbovePrompt', props: { hasSurvey: false, isCollapsed: false, isWorking: true, maxRows: 3, bodyColumns: 100, scroll: { offset: 0, bodyRows: 2 }, view: {} } })
+  const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: { hasSurvey: false, isCollapsed: false, isWorking: true, maxRows: 3, bodyColumns: 100, scroll: { offset: 0, bodyRows: 2 }, view: {} } })
   expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toEqual(['● dev'])
   await ui.unmount()
 })
@@ -40,7 +40,7 @@ test('layout columns, the default: one row per agent, tree lines, aligned column
   on('agent.report', (_, e) => ({ text: e.text }))
   const report = (agentId: string) => $.agent.report({ agentId, subagentType: 'general-purpose', provider: { plugin: 'engine', tier: 'core' }, status: 'completed', text: '' })
   const rows = async () => {
-    const ui = await $.ui.mount({ plugin: 'squadbar', surface: 'terminal', component: 'AbovePrompt', props: { ...PROPS, maxRows: 10 } })
+    const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: { ...PROPS, maxRows: 10 } })
     const t = (await ui.findAll({ type: 'Text' })).map(x => x.text); await ui.unmount()
     return t.reduce<string[]>((r, x, i) => (i % 2 ? [...r.slice(0, -1), r.at(-1) + x] : [...r, x]), [])
   }
@@ -55,7 +55,7 @@ test('layout columns, the default: one row per agent, tree lines, aligned column
   ])
 
   // tree lines dim, the rest in the state color
-  const ui = await $.ui.mount({ plugin: 'squadbar', surface: 'terminal', component: 'AbovePrompt', props: { ...PROPS, maxRows: 10 } })
+  const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: { ...PROPS, maxRows: 10 } })
   expect((await ui.findAll({ type: 'Text' })).slice(6, 8).map(t => [t.props.dimColor, t.props.color ?? 'none'])).toEqual([[true, 'none'], [false, 'yellow']])
   await ui.unmount()
 
@@ -66,7 +66,7 @@ test('layout columns, the default: one row per agent, tree lines, aligned column
 
 test('columns falls back to the line when the tree is taller than the band', async ($, on) => {
   on('agent.list', () => ({ value: [agent('d', 'dev', 'idle'), agent('p', 'publisher', 'running')] }))
-  const ui = await $.ui.mount({ plugin: 'squadbar', surface: 'terminal', component: 'AbovePrompt', props: { ...PROPS, maxRows: 1, scroll: { offset: 0, bodyRows: 1 } } })
+  const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: { ...PROPS, maxRows: 1, scroll: { offset: 0, bodyRows: 1 } } })
   expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toEqual(['○ dev', '→ ● publisher'])
   await ui.unmount()
 })
