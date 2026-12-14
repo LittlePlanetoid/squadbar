@@ -105,6 +105,26 @@ test('the role that sent the work back turns red, the roles in between go back t
   expect(await lines()).toEqual(['✓ dev #2 green', '→ ✓ reviewer #2 green', '→ ✓ qa #2 green', '→ ○ publish dim'])
 })
 
+test('a later role reporting after a return clears it: no red once the work moved past the sender', LINE, async ($, on) => {
+  const list = [agent('d', 'dev', 'idle'), agent('r', 'reviewer', 'idle'), agent('q', 'qa', 'idle'), agent('p', 'publish', 'idle')]
+  on('agent.list', () => ({ value: list }))
+  on('agent.report', (_, e) => ({ text: e.text }))
+  on('tool.call', () => ({ result: {} }))
+  const lines = async () => {
+    const ui = await $.ui.mount({ plugin: 'squadbar', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+    const t = (await ui.findAll({ type: 'Text' })).map(x => `${x.text} ${x.props.color ?? 'dim'}`); await ui.unmount(); return t
+  }
+  // dev, reviewer and qa pass; dev resumed after qa (to push): qa red, reviewer pending
+  await $.agent.report(report('d')); await $.agent.report(report('r')); await $.agent.report(report('q'))
+  await $.tool.call({ tool: 'Bash', command: 'git push', agentId: 'd' }); await $.agent.report(report('d'))
+  expect(await lines()).toEqual(['✓ dev #2 green', '→ … reviewer dim', '→ ✗ qa red', '→ ○ publish dim'])
+
+  // the publisher, after qa on the line, reports: the work moved past qa, all green
+  await $.agent.report(report('p'))
+  expect(await lines()).toEqual(['✓ dev #2 green', '→ ✓ reviewer green', '→ ✓ qa green', '→ ✓ publish green'])
+
+})
+
 test('round numbers: never drop when an old agent leaves the list, never run ahead right after a report', LINE, async ($, on) => {
   let list = [agent('r', 'reviewer', 'running')]
   on('agent.list', () => ({ value: list }))

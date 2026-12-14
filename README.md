@@ -25,7 +25,9 @@ A role that passed turns red `✗` when it sent the work back: it reported last
 before an earlier role (one started before it) began a new round, as when dev is resumed
 after the reviewer. The roles between the two go back to pending `…`: they run
 again next. When QA sends the work back to dev, QA turns red and the reviewer
-pending. Each turns green again once it runs again and passes.
+pending. Each turns green again once it runs again and passes, or once a
+role after it on the line reports: the work has moved past it, as when the
+publisher finishes after QA.
 
 squadbar shows only when the session has sub-agents, and redraws each time one
 starts, calls a tool or reports back.
