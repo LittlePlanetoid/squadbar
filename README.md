@@ -1,4 +1,4 @@
-# squadbar
+# squadview
 
 A Claude Code plugin that shows, above the prompt, each sub-agent role of the
 session and where its current round stands, one role per row as a tree:
@@ -25,9 +25,11 @@ A role that passed turns red `✗` when it sent the work back: it reported last
 before an earlier role (one started before it) began a new round, as when dev is resumed
 after the reviewer. The roles between the two go back to pending `…`: they run
 again next. When QA sends the work back to dev, QA turns red and the reviewer
-pending. Each turns green again once it runs again and passes.
+pending. Each turns green again once it runs again and passes, or once a
+role after it on the line reports: the work has moved past it, as when the
+publisher finishes after QA.
 
-squadbar shows only when the session has sub-agents, and redraws each time one
+squadview shows only when the session has sub-agents, and redraws each time one
 starts, calls a tool or reports back. Once no agent is running, waiting or
 pending, the finished run stays on screen until you send your next prompt, or
 for two minutes after the last agent's report, whichever comes first; then the
@@ -48,7 +50,7 @@ good; an agent of it resumed before then carries the run on.
 
 In `/config`, search `layout`:
 
-- **Layout** (`layout`): how squadbar draws.
+- **Layout** (`layout`): how squadview draws.
   - `columns` (default): one agent per row, in start order, with tree lines and
     aligned columns (name, round, tool):
 
@@ -61,7 +63,7 @@ In `/config`, search `layout`:
     ```
 
     When the tree is taller than the rows Claude Code gives the band (often
-    only one or two while Claude works), squadbar draws the `line` layout
+    only one or two while Claude works), squadview draws the `line` layout
     instead, so every agent stays in view. It then stays on the line for the
     rest of that run, so the layout does not flip on each turn of Claude's.
   - `line`: the same entries on one line, joined by `→`, an agent started by
@@ -79,7 +81,7 @@ In `/config`, search `layout`:
 At the prompt of a Claude Code terminal session:
 
 ```
-/plugin install squadbar --marketplace LittlePlanetoid/squadbar
+/plugin install squadview --marketplace LittlePlanetoid/squadview
 ```
 
 Answer `y` to add the marketplace, then pick a scope (user is first).
@@ -87,11 +89,11 @@ Answer `y` to add the marketplace, then pick a scope (user is first).
 From a shell:
 
 ```
-claude plugin install squadbar --marketplace LittlePlanetoid/squadbar
+claude plugin install squadview --marketplace LittlePlanetoid/squadview
 ```
 
 In the desktop app: click + next to the prompt box, then Plugins, Add
-marketplace with `LittlePlanetoid/squadbar`, then Add plugin.
+marketplace with `LittlePlanetoid/squadview`, then Add plugin.
 
 ## Limits
 

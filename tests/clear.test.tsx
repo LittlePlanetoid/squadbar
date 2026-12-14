@@ -21,7 +21,7 @@ const setup = (on: Parameters<TestBody>[1], $: Parameters<TestBody>[0], list: { 
   on('tool.call', () => ({ result: {} }))
   on('prompt.submit', (_, e) => ({ text: e.text }))
   const band = async (maxRows = 3) => {
-    const ui = await $.ui.mount({ plugin: 'squadbar', surface: 'terminal', component: 'AbovePrompt', props: { ...PROPS, maxRows } })
+    const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: { ...PROPS, maxRows } })
     const t = (await ui.findAll({ type: 'Text' })).map(x => x.text); await ui.unmount(); return t
   }
   return { band, clock }
