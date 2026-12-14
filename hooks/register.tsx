@@ -154,8 +154,9 @@ export const register: Register = (on, options) => {
     const me = (await $.agent.list()).find(a => a.id === e.agentId)
     const run = runOf(await read($, runs), e.agentId)
     const role = `${run}:${me ? me.name ?? me.description : e.agentId}`
-    // kept so the agent stays in the tree after the host drops it from the list
-    if (me) await update($, seen, m => ({ ...m, [me.id]: { id: me.id, name: me.name, description: me.description, parentId: me.parentId, startTime: me.startTime } }))
+    // kept so the agent stays in the tree after the host drops it from the list. Its first start time: the host gives a
+    // resumed agent the resume time, and a role keeps its place across rounds (#48)
+    if (me) await update($, seen, m => ({ ...m, [me.id]: { id: me.id, name: me.name, description: me.description, parentId: me.parentId, startTime: m[me.id]?.startTime ?? me.startTime } }))
     // each write redraws: the report time goes first, so no redraw counts the round both reported and running
     const t = await tick($)
     await update($, reportedAt, m => ({ ...m, [e.agentId]: t }))
@@ -195,15 +196,19 @@ export const register: Register = (on, options) => {
     const listed = await $.agent.list()
     const mine = (id: string) => runOf(r, id) === r.shown
     if (r.isHidden && !listed.some(a => mine(a.id) && BUSY.includes(a.status))) return next(e)
-    const live = listed.filter(a => mine(a.id))
-    const gone = Object.values(await read($, seen)).filter(a => !listed.some(l => l.id === a.id) && mine(a.id))
+    const first = await read($, seen)
+    // ordered by first start: the host gives a resumed agent the resume time (#48)
+    const live = listed.filter(a => mine(a.id)).map(a => ({ ...a, startTime: first[a.id]?.startTime ?? a.startTime }))
+    const gone = Object.values(first).filter(a => !listed.some(l => l.id === a.id) && mine(a.id))
     // an agent the host dropped has finished: idle, so it shows how its last round ended
     const all = [...live, ...gone.map(a => ({ ...a, status: 'idle' as const }))].sort((a, b) => a.startTime - b.startTime)
     if (all.length === 0 || e.props.hasSurvey) return next(e)
 
     // one entry per role name: its latest agent, the round counted over every agent of that name
     const nameOf = (a: typeof all[number]) => a.name ?? a.description
-    const latest = new Map(all.map(a => [nameOf(a), a]))
+    const latest = new Map<string, typeof all[number]>()
+    // the agent whose round started last, by our clock; the role keeps its first agent's place (set keeps a key's place)
+    all.forEach(a => { if ((started[a.id] ?? 0) >= (started[latest.get(nameOf(a))?.id ?? ''] ?? 0)) latest.set(nameOf(a), a) })
     const agents = [...latest.values()]
     // running counts as a new round unless it reported since it last started: right after a report the list may still say running
     const round = (a: typeof all[number]) =>

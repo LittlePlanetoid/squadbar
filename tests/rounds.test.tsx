@@ -166,3 +166,40 @@ test('a pending agent is dim, a stopped round shows ✗ in red', LINE, async ($,
   expect((await ui.findAll({ type: 'Text' })).filter(notTitle).map(t => `${t.text} ${t.props.color ?? 'dim'}`)).toEqual(['… docs dim', '→ ✗ qa red'])
   await ui.unmount()
 })
+
+test('a resumed role keeps its place: the host gives it the resume time as its start (#48)', LINE, async ($, on) => {
+  let list = [agent('d', 'dev', 'running', undefined, 1), agent('r', 'reviewer', 'pending', undefined, 2), agent('q', 'qa', 'pending', undefined, 3)]
+  on('agent.list', () => ({ value: list }))
+  on('agent.report', (_, e) => ({ text: e.text }))
+  on('tool.call', () => ({ result: {} }))
+  const lines = async () => {
+    const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+    const t = (await ui.findAll({ type: 'Text' })).map(x => `${x.text} ${x.props.color ?? 'dim'}`); await ui.unmount(); return t
+  }
+  const set = (id: string, status: S, startTime?: number) => { list = list.map(a => (a.id === id ? { ...a, status, startTime: startTime ?? a.startTime } : a)) }
+
+  await $.agent.report(report('d')); set('d', 'idle'); set('r', 'running')
+  await $.agent.report(report('r')); set('r', 'idle'); set('q', 'running')
+  await $.agent.report(report('q')); set('q', 'idle')
+  // qa sends the work back: dev resumed for round 2, then the reviewer, each with its resume time as start
+  set('d', 'running', 10)
+  await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'd' })
+  expect(await lines()).toEqual(['● dev #2 Read yellow', '→ … reviewer dim', '→ ✗ qa red'])
+  await $.agent.report(report('d')); set('d', 'idle'); set('r', 'running', 20)
+  await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'r' })
+  expect(await lines()).toEqual(['✓ dev #2 green', '→ ● reviewer #2 Read yellow', '→ ✗ qa red'])
+})
+
+test('a role keeps its first place, drawn by its latest started agent: an older one resumed after a newer one', LINE, async ($, on) => {
+  let list = [agent('d', 'dev', 'idle', undefined, 1), agent('r', 'reviewer', 'idle', undefined, 2), agent('r2', 'reviewer', 'idle', undefined, 3)]
+  on('agent.list', () => ({ value: list }))
+  on('agent.report', (_, e) => ({ text: e.text }))
+  on('tool.call', () => ({ result: {} }))
+  await $.agent.report(report('d')); await $.agent.report(report('r')); await $.agent.report(report('r2'))
+  // r resumed with SendMessage: the host gives it the resume time as its start
+  list = list.map(a => (a.id === 'r' ? { ...a, status: 'running' as const, startTime: 10 } : a))
+  await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'r' })
+  const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+  expect((await ui.findAll({ type: 'Text' })).map(x => x.text)).toEqual(['✓ dev', '→ ● reviewer #3 Read'])
+  await ui.unmount()
+})
