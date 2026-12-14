@@ -1,5 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { AgentStatus, EngineInterface, Register } from 'claude-code'
+import type { Runs } from '../types'
 
 const lastTool = atom({ plugin: 'squadview', key: 'lastTool' } as const, {})
 const rounds = atom({ plugin: 'squadview', key: 'rounds' } as const, {})
@@ -9,7 +10,7 @@ const startedAt = atom({ plugin: 'squadview', key: 'startedAt' } as const, {})
 const reportedAt = atom({ plugin: 'squadview', key: 'reportedAt' } as const, {})
 const returned = atom({ plugin: 'squadview', key: 'returned' } as const, {})
 const seen = atom({ plugin: 'squadview', key: 'seen' } as const, {})
-const hidden = atom({ plugin: 'squadview', key: 'hidden' } as const, {})
+const runs = atom({ plugin: 'squadview', key: 'runs' } as const, { shown: 1, isHidden: false, last: 1, main: 1, of: {}, leftAt: {} })
 
 // how long a finished run stays on the band with nothing running, unless the person sends a prompt first
 const QUIET_MS = 2 * 60 * 1000
@@ -38,48 +39,95 @@ async function tick($: Parameters<typeof read>[0]) {
 // an agent starts a round: the agent that reported last may have sent the work back to it; whether
 // it did (the starter's role comes earlier on the line) is decided when the line is drawn
 async function markReturn($: Parameters<typeof read>[0], by: string) {
+  const r = await read($, runs)
   const reports = await read($, reportedAt)
-  const last = Object.keys(reports).reduce<string | undefined>((x, id) => (!x || (reports[id] ?? 0) > (reports[x] ?? 0) ? id : x), undefined)
+  // within its own run: runs never mix
+  const last = Object.keys(reports).filter(id => runOf(r, id) === runOf(r, by)).reduce<string | undefined>((x, id) => (!x || (reports[id] ?? 0) > (reports[x] ?? 0) ? id : x), undefined)
   if (!last || last === by) return
   const at = await tick($)
   // marks since its last report add up: a helper spawned later must not hide the real return
   await update($, returned, m => ({ ...m, [last]: { at, by: [...((m[last]?.at ?? 0) > (reports[last] ?? 0) ? m[last]?.by ?? [] : []), by] } }))
 }
 
-// the run is over: hide it, every agent listed or seen, its state kept in case it goes on. Not while one works.
-// Takes the full $, not the state-only one: it lists the agents
+// the run an agent is in: one no event named yet is in the shown run while that is the main one on the band, else in
+// none (a hidden run's agents were all named when it was hidden); 0, none, as when its run was dropped
+const runOf = (r: Runs, id: string) => r.of[id] ?? (r.isHidden || r.shown !== r.main ? 0 : r.shown)
+
+// a run is over for good: its agents' state goes, and they leave it, so it is never drawn again
+async function drop($: Parameters<typeof read>[0], run: number) {
+  const ids = Object.entries((await read($, runs)).of).filter(([, x]) => x === run).map(([id]) => id)
+  const keep = <T,>(m: Record<string, T>) => Object.fromEntries(Object.entries(m).filter(([k]) => !ids.includes(k)))
+  await update($, runs, x => ({ ...x, of: { ...x.of, ...Object.fromEntries(ids.map(id => [id, 0])) } }))
+  await update($, seen, keep)
+  await update($, lastTool, keep)
+  await update($, lastReport, keep)
+  await update($, startedAt, keep)
+  await update($, reportedAt, keep)
+  await update($, returned, keep)
+  await update($, rounds, m => Object.fromEntries(Object.entries(m).filter(([k]) => !k.startsWith(`${run}:`))))
+}
+
+// an agent works (spawned, resumed, a tool call, a report): settle its run, and the run the band shows.
+// parent: the agent that started it, whose run it joins
+async function join($: EngineInterface, id: string, parent?: string) {
+  const r = await read($, runs)
+  const p = parent === undefined ? 0 : runOf(r, parent)
+  // in no run (new while the main run is not on the band, or its run dropped): a new run of its own
+  const run = (r.of[id] ?? (p || runOf(r, id))) || r.last + 1
+  // a new agent in no run, not one of a dropped run, starts the main run: the newest, always on the band
+  const main = r.of[id] === undefined && run > r.last ? run : r.main
+  // the main run and the shown one come back; while the band is hidden, any other run working takes it. Else background
+  const shown = run === main || run === r.shown || r.isHidden ? run : r.shown
+  if (r.of[id] === run && shown === r.shown && !r.isHidden) return
+  await update($, runs, x => ({ ...x, shown, isHidden: shown === run ? false : x.isHidden, last: Math.max(x.last, run), main, of: { ...x.of, [id]: run } }))
+  if (shown !== r.shown) await leave($, r.shown)
+}
+
+// the shown run is over: the newest run still working in the background takes the band, else the band is hidden,
+// the run kept in case it goes on. Not while one of its agents works. Takes the full $: it lists the agents
 async function clearRun($: EngineInterface) {
   const live = await $.agent.list()
-  const hide = await read($, hidden)
-  if (live.some(a => BUSY.includes(a.status))) return
-  const ids = [...live.map(a => a.id), ...Object.keys(await read($, seen))].filter(id => !hide[id])
-  if (ids.length > 0) await update($, hidden, m => ({ ...m, ...Object.fromEntries(ids.map(id => [id, 'run'] as const)) }))
+  const r = await read($, runs)
+  if (live.some(a => runOf(r, a.id) === r.shown && BUSY.includes(a.status))) return
+  const next = Math.max(0, ...live.filter(a => BUSY.includes(a.status)).map(a => runOf(r, a.id)))
+  if (r.isHidden && !next) return
+  // agents no event named yet stay in the run that was shown; none pinned to 0, which means dropped: they join by parent
+  await update($, runs, x => ({ ...x, shown: next || x.shown, isHidden: !next, of: { ...Object.fromEntries(live.filter(a => runOf(x, a.id)).map(a => [a.id, runOf(x, a.id)])), ...x.of } }))
+  if (next) await leave($, r.shown)
 }
 
-// an agent hidden works again: the hidden run comes back whole. One of an old run joins the current one alone
-async function show($: Parameters<typeof read>[0], id: string) {
-  const h = (await read($, hidden))[id]
-  if (h) await update($, hidden, m => Object.fromEntries(Object.entries(m).filter(([k, v]) => v === 'old' && k !== id)))
+// a run goes to the background: its two minutes start again from now
+async function leave($: EngineInterface, run: number) {
+  const t = await tick($)
+  await update($, runs, x => ({ ...x, leftAt: { ...x.leftAt, [run]: t } }))
+  await arm($, run)
 }
 
-// a new agent while a run is hidden starts a new run: the hidden one is dropped for good. True when it was
-async function newRun($: Parameters<typeof read>[0]) {
-  if (!Object.values(await read($, hidden)).includes('run')) return false
-  await update($, hidden, m => Object.fromEntries(Object.keys(m).map(k => [k, 'old'] as const)))
-  await update($, seen, () => ({}))
-  await update($, lastTool, () => ({}))
-  await update($, rounds, () => ({}))
-  await update($, lastReport, () => ({}))
-  await update($, startedAt, () => ({}))
-  await update($, reportedAt, () => ({}))
-  await update($, returned, () => ({}))
-  return true
+// the clock of a run's latest spawn, report, resumed round or leaving the band
+async function latest($: Parameters<typeof read>[0], run: number) {
+  const [r, s, p] = [await read($, runs), await read($, startedAt), await read($, reportedAt)]
+  return Math.max(r.leftAt[run] ?? 0, ...[...Object.keys(s), ...Object.keys(p)].filter(id => runOf(r, id) === run).map(id => Math.max(s[id] ?? 0, p[id] ?? 0)))
+}
+
+// shortcut: a reload loses pending timers, so only the next prompt clears then; arm again at session.start if that matters
+// QUIET_MS on, if the run had nothing since (no spawn, report or resumed round) and nothing of it works: the shown run
+// clears, one in the background (decision 11) is over and dropped. Still working: look again then, so an agent
+// killed without a report still ends its run
+async function arm($: EngineInterface, run: number) {
+  const t = await latest($, run)
+  $.clock.after(QUIET_MS, () => { quiet($, run, t).catch(() => {}) })
+}
+async function quiet($: EngineInterface, run: number, t: number) {
+  if ((await latest($, run)) !== t) return
+  const r = await read($, runs)
+  if ((await $.agent.list()).some(a => runOf(r, a.id) === run && BUSY.includes(a.status))) return arm($, run)
+  return run === r.shown ? clearRun($) : drop($, run)
 }
 
 export const register: Register = (on, options) => {
-  // the band was once too short for the columns tree: the line until a new run. Not in $.state: a render hook may not
-  // write it, and only a render knows maxRows. shortcut: a reload forgets it, so the band may switch once more then
-  let squeezed = false
+  // runs whose band was once too short for the columns tree: the line from then on. Not in $.state: a render hook may
+  // not write it, and only a render knows maxRows. shortcut: a reload forgets it, so the band may switch once more then
+  const squeezed = new Set<number>()
 
   on('prompt.submit', async ($, e, next) => {
     if (PERSON.includes(e.origin.kind)) await clearRun($)
@@ -89,42 +137,39 @@ export const register: Register = (on, options) => {
   on('agent.spawn', async ($, e, next) => {
     const r = await next(e)
     if (r.agentId) {
-      // a resumed agent of the hidden run brings it back first, so it is no new run
-      await show($, r.agentId)
-      if (await newRun($)) squeezed = false
+      await join($, r.agentId, e.parentAgentId)
       await update($, lastTool, m => ({ ...m, [r.agentId as string]: '' }))
       const t = await tick($)
       await update($, startedAt, m => ({ ...m, [r.agentId as string]: t }))
       await markReturn($, r.agentId)
+      await arm($, runOf(await read($, runs), r.agentId))
     }
     return r
   }).catch(($, e, next) => next(e)) // a failed state write never blocks the agent
 
   on('agent.report', async ($, e, next) => {
-    await show($, e.agentId)
+    await join($, e.agentId)
     await update($, lastTool, m => ({ ...m, [e.agentId]: '' }))
     // counted per role name here, not over the list when drawn: a finished agent may leave the list
     const me = (await $.agent.list()).find(a => a.id === e.agentId)
-    const role = me ? me.name ?? me.description : e.agentId
-    // kept so the agent stays in the tree after the host drops it from the list
-    if (me) await update($, seen, m => ({ ...m, [me.id]: { id: me.id, name: me.name, description: me.description, parentId: me.parentId, startTime: me.startTime } }))
+    const run = runOf(await read($, runs), e.agentId)
+    const role = `${run}:${me ? me.name ?? me.description : e.agentId}`
+    // kept so the agent stays in the tree after the host drops it from the list. Its first start time: the host gives a
+    // resumed agent the resume time, and a role keeps its place across rounds (#48)
+    if (me) await update($, seen, m => ({ ...m, [me.id]: { id: me.id, name: me.name, description: me.description, parentId: me.parentId, startTime: m[me.id]?.startTime ?? me.startTime } }))
     // each write redraws: the report time goes first, so no redraw counts the round both reported and running
     const t = await tick($)
     await update($, reportedAt, m => ({ ...m, [e.agentId]: t }))
     await update($, rounds, m => ({ ...m, [role]: (m[role] ?? 0) + 1 }))
     await update($, lastReport, m => ({ ...m, [e.agentId]: e.status }))
-    // shortcut: a reload loses pending timers, so only the next prompt clears then; arm again at session.start if that matters
-    // quiet for QUIET_MS: no spawn, report or resumed round since (the clock still at t) and nothing busy
-    $.clock.after(QUIET_MS, () => {
-      read($, clock).then(c => (c === t ? clearRun($) : undefined)).catch(() => {})
-    })
+    await arm($, run)
     return next(e)
   }).catch(($, e, next) => next(e))
 
   on('tool.call', async ($, e, next) => {
     const id = e.agentId
     if (id) {
-      await show($, id)
+      await join($, id)
       await update($, lastTool, m => ({ ...m, [id]: e.tool }))
       // first tool call since its last report: the agent was resumed for a new round
       const [s, r] = [(await read($, startedAt))[id] ?? 0, (await read($, reportedAt))[id] ?? 0]
@@ -132,6 +177,7 @@ export const register: Register = (on, options) => {
         const t = await tick($)
         await update($, startedAt, m => ({ ...m, [id]: t }))
         await markReturn($, id)
+        await arm($, runOf(await read($, runs), id))
       }
     }
     return next(e)
@@ -145,24 +191,28 @@ export const register: Register = (on, options) => {
     const started = await read($, startedAt)
     const reported = await read($, reportedAt)
     // start order: the list promises none, and roles, the latest agent of a role and "earlier" all rely on it
-    // a hidden run comes back whole once one of its agents works again; an old run's agent only by itself
-    const hide = await read($, hidden)
+    // one run only, never mixed: the shown one, back as soon as one of its agents works again once hidden
+    const r = await read($, runs)
     const listed = await $.agent.list()
-    const resumed = listed.some(a => hide[a.id] && BUSY.includes(a.status))
-    const shown = (id: string, busy: boolean) => !hide[id] || (hide[id] === 'run' ? resumed : busy)
-    const live = listed.filter(a => shown(a.id, BUSY.includes(a.status)))
-    const gone = Object.values(await read($, seen)).filter(a => !listed.some(l => l.id === a.id) && shown(a.id, false))
+    const mine = (id: string) => runOf(r, id) === r.shown
+    if (r.isHidden && !listed.some(a => mine(a.id) && BUSY.includes(a.status))) return next(e)
+    const first = await read($, seen)
+    // ordered by first start: the host gives a resumed agent the resume time (#48)
+    const live = listed.filter(a => mine(a.id)).map(a => ({ ...a, startTime: first[a.id]?.startTime ?? a.startTime }))
+    const gone = Object.values(first).filter(a => !listed.some(l => l.id === a.id) && mine(a.id))
     // an agent the host dropped has finished: idle, so it shows how its last round ended
     const all = [...live, ...gone.map(a => ({ ...a, status: 'idle' as const }))].sort((a, b) => a.startTime - b.startTime)
     if (all.length === 0 || e.props.hasSurvey) return next(e)
 
     // one entry per role name: its latest agent, the round counted over every agent of that name
     const nameOf = (a: typeof all[number]) => a.name ?? a.description
-    const latest = new Map(all.map(a => [nameOf(a), a]))
+    const latest = new Map<string, typeof all[number]>()
+    // the agent whose round started last, by our clock; the role keeps its first agent's place (set keeps a key's place)
+    all.forEach(a => { if ((started[a.id] ?? 0) >= (started[latest.get(nameOf(a))?.id ?? ''] ?? 0)) latest.set(nameOf(a), a) })
     const agents = [...latest.values()]
     // running counts as a new round unless it reported since it last started: right after a report the list may still say running
     const round = (a: typeof all[number]) =>
-      (done[nameOf(a)] ?? 0) + (a.status === 'running' && !((reported[a.id] ?? 0) > (started[a.id] ?? 0)) ? 1 : 0)
+      (done[`${r.shown}:${nameOf(a)}`] ?? 0) + (a.status === 'running' && !((reported[a.id] ?? 0) > (started[a.id] ?? 0)) ? 1 : 0)
 
     // each child right after its parent; a parent no longer listed makes its child a root
     const ids = new Set(agents.map(a => a.id))
@@ -193,11 +243,22 @@ export const register: Register = (on, options) => {
       return { a, depth, state, color: COLOR[state], round: n > 1 ? `#${n}` : '', tool: a.status === 'running' ? tools[a.id] ?? '' : '' }
     })
 
-    const { Box, Text } = $.ui.resolve(e)
     // a tree taller than the band's rows would scroll, one row showing while Claude works: draw the line instead,
-    // until a new run starts: maxRows shrinks and grows on each turn of Claude's, and the layout must not flip (#35)
-    if (options.layout === 'columns' && entries.length > e.props.maxRows) squeezed = true
-    if (options.layout === 'columns' && !squeezed) {
+    // for the rest of the run: maxRows shrinks and grows on each turn of Claude's, and the layout must not flip (#35).
+    // The title takes a row too
+    if (options.layout === 'columns' && entries.length + 1 > e.props.maxRows) squeezed.add(r.shown)
+    const isLine = options.layout !== 'columns' || squeezed.has(r.shown)
+
+    // which run this is, since others may work in the background: its id, its first agent's task, how many others work.
+    // On the line it shares the row with the entries: the task cut to 30 characters, so it takes little of the row
+    const others = new Set(listed.filter(a => BUSY.includes(a.status)).map(a => runOf(r, a.id)).filter(x => x && x !== r.shown)).size
+    // counted in code points: a cut never splits an emoji
+    const task = [...(all[0].description || all[0].name || '')]
+    const title = [`run ${r.shown}`, isLine && task.length > 30 ? `${task.slice(0, 30).join('').trimEnd()}…` : task.join(''), others ? `+${others} in background` : ''].filter(Boolean).join(' · ')
+
+    const { Box, Text } = $.ui.resolve(e)
+    const heading = <Text key="title" bold dimColor wrap="truncate-end">{title}</Text>
+    if (!isLine) {
       // one row per entry, tree lines as the tree command draws them, then aligned columns
       const more: boolean[] = [] // per depth: does an entry of that level still follow
       const rows = entries.map((x, k) => {
@@ -213,6 +274,7 @@ export const register: Register = (on, options) => {
       const rw = Math.max(...rows.map(r => r.round.length))
       return (
         <Box flexDirection="column">
+          {heading}
           {rows.map(r => (
             <Box key={r.a.id} flexDirection="row">
               <Text dimColor>{r.tree}</Text>
@@ -226,6 +288,7 @@ export const register: Register = (on, options) => {
     }
     return (
       <Box flexDirection="row" flexWrap="wrap" columnGap={2}>
+        {heading}
         {entries.map((x, k) => (
           <Text key={x.a.id} wrap="truncate-end" color={x.color} dimColor={!x.color}>
             {x.depth === 0 && k > 0 ? '→ ' : ''}{'› '.repeat(x.depth)}{ICON[x.state]} {nameOf(x.a)}{x.round ? ` ${x.round}` : ''}{x.tool ? ` ${x.tool}` : ''}

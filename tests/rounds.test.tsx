@@ -7,6 +7,8 @@ const agent = (id: string, name: string, status: S, parentId?: string, startTime
 })
 // these tests check the line layout; columns is the default
 const LINE = { options: { layout: 'line' } } as const
+// the run's title, bold, checked in its own tests: the rest leave it aside
+const notTitle = (t: { props: { bold?: boolean } }) => !t.props.bold
 const PROPS = { hasSurvey: false, isCollapsed: false, isWorking: true, maxRows: 3, bodyColumns: 100, scroll: { offset: 0, bodyRows: 2 }, view: {} }
 const report = (agentId: string, status: 'completed' | 'failed' = 'completed') => ({ agentId, subagentType: 'general-purpose', provider: { plugin: 'engine', tier: 'core' as const }, status, text: '' })
 
@@ -17,7 +19,7 @@ test('one entry per role, round number only past round 1', LINE, async ($, on) =
   on('tool.call', () => ({ result: {} }))
   const lines = async () => {
     const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
-    const t = (await ui.findAll({ type: 'Text' })).map(x => `${x.text} ${x.props.color ?? 'dim'}`); await ui.unmount(); return t
+    const t = (await ui.findAll({ type: 'Text' })).filter(notTitle).map(x => `${x.text} ${x.props.color ?? 'dim'}`); await ui.unmount(); return t
   }
 
   // round 1: no number
@@ -51,7 +53,7 @@ test('a role that passed while an earlier one still ran stays green: the earlier
   on('tool.call', () => ({ result: {} }))
   const lines = async () => {
     const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
-    const t = (await ui.findAll({ type: 'Text' })).map(x => `${x.text} ${x.props.color ?? 'dim'}`); await ui.unmount(); return t
+    const t = (await ui.findAll({ type: 'Text' })).filter(notTitle).map(x => `${x.text} ${x.props.color ?? 'dim'}`); await ui.unmount(); return t
   }
   await $.tool.call({ tool: 'Edit', file_path: '/a', old_string: 'a', new_string: 'b', agentId: 'd' })
   await $.agent.report(report('r'))
@@ -74,7 +76,7 @@ test('the list out of start order: roles, the latest agent and red all follow st
   on('tool.call', () => ({ result: {} }))
   const lines = async () => {
     const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
-    const t = (await ui.findAll({ type: 'Text' })).map(x => `${x.text} ${x.props.color ?? 'dim'}`); await ui.unmount(); return t
+    const t = (await ui.findAll({ type: 'Text' })).filter(notTitle).map(x => `${x.text} ${x.props.color ?? 'dim'}`); await ui.unmount(); return t
   }
   // dev, reviewer r, dev sent back for round 2, a new reviewer r2 passes, then qa starts
   await $.agent.report(report('d')); await $.agent.report(report('r'))
@@ -91,7 +93,7 @@ test('the role that sent the work back turns red, the roles in between go back t
   on('tool.call', () => ({ result: {} }))
   const lines = async () => {
     const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
-    const t = (await ui.findAll({ type: 'Text' })).map(x => `${x.text} ${x.props.color ?? 'dim'}`); await ui.unmount(); return t
+    const t = (await ui.findAll({ type: 'Text' })).filter(notTitle).map(x => `${x.text} ${x.props.color ?? 'dim'}`); await ui.unmount(); return t
   }
   // dev, reviewer and qa pass in turn; qa sends the work back: dev resumed
   await $.agent.report(report('d')); await $.agent.report(report('r')); await $.agent.report(report('q'))
@@ -112,7 +114,7 @@ test('a later role reporting after a return clears it: no red once the work move
   on('tool.call', () => ({ result: {} }))
   const lines = async () => {
     const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
-    const t = (await ui.findAll({ type: 'Text' })).map(x => `${x.text} ${x.props.color ?? 'dim'}`); await ui.unmount(); return t
+    const t = (await ui.findAll({ type: 'Text' })).filter(notTitle).map(x => `${x.text} ${x.props.color ?? 'dim'}`); await ui.unmount(); return t
   }
   // dev, reviewer and qa pass; dev resumed after qa (to push): qa red, reviewer pending
   await $.agent.report(report('d')); await $.agent.report(report('r')); await $.agent.report(report('q'))
@@ -132,7 +134,7 @@ test('round numbers: never drop when an old agent leaves the list, never run ahe
   on('tool.call', () => ({ result: {} }))
   const lines = async () => {
     const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
-    const t = (await ui.findAll({ type: 'Text' })).map(x => `${x.text} ${x.props.color ?? 'dim'}`); await ui.unmount(); return t
+    const t = (await ui.findAll({ type: 'Text' })).filter(notTitle).map(x => `${x.text} ${x.props.color ?? 'dim'}`); await ui.unmount(); return t
   }
   // the report arrives while the list still says running: still round 1
   await $.agent.report(report('r'))
@@ -150,7 +152,7 @@ test('12 agents wrap whole onto more lines instead of squeezing', LINE, async ($
   on('agent.list', () => ({ value: Array.from({ length: 12 }, (_, i) => agent('a' + i, 'agent-' + i, 'running')) }))
   const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: { ...PROPS, bodyColumns: 60 } })
   expect((await ui.drawn())).toMatchObject({ type: 'Box', props: { flexWrap: 'wrap' } })
-  const texts = await ui.findAll({ type: 'Text' })
+  const texts = (await ui.findAll({ type: 'Text' })).filter(notTitle)
   expect(texts.length).toBe(12)
   expect(texts.every(t => t.props.wrap === 'truncate-end')).toBe(true)
   await ui.unmount()
@@ -161,6 +163,43 @@ test('a pending agent is dim, a stopped round shows ✗ in red', LINE, async ($,
   on('agent.report', (_, e) => ({ text: e.text }))
   await $.agent.report({ ...report('s'), status: 'stopped' })
   const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
-  expect((await ui.findAll({ type: 'Text' })).map(t => `${t.text} ${t.props.color ?? 'dim'}`)).toEqual(['… docs dim', '→ ✗ qa red'])
+  expect((await ui.findAll({ type: 'Text' })).filter(notTitle).map(t => `${t.text} ${t.props.color ?? 'dim'}`)).toEqual(['… docs dim', '→ ✗ qa red'])
+  await ui.unmount()
+})
+
+test('a resumed role keeps its place: the host gives it the resume time as its start (#48)', LINE, async ($, on) => {
+  let list = [agent('d', 'dev', 'running', undefined, 1), agent('r', 'reviewer', 'pending', undefined, 2), agent('q', 'qa', 'pending', undefined, 3)]
+  on('agent.list', () => ({ value: list }))
+  on('agent.report', (_, e) => ({ text: e.text }))
+  on('tool.call', () => ({ result: {} }))
+  const lines = async () => {
+    const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+    const t = (await ui.findAll({ type: 'Text' })).filter(notTitle).map(x => `${x.text} ${x.props.color ?? 'dim'}`); await ui.unmount(); return t
+  }
+  const set = (id: string, status: S, startTime?: number) => { list = list.map(a => (a.id === id ? { ...a, status, startTime: startTime ?? a.startTime } : a)) }
+
+  await $.agent.report(report('d')); set('d', 'idle'); set('r', 'running')
+  await $.agent.report(report('r')); set('r', 'idle'); set('q', 'running')
+  await $.agent.report(report('q')); set('q', 'idle')
+  // qa sends the work back: dev resumed for round 2, then the reviewer, each with its resume time as start
+  set('d', 'running', 10)
+  await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'd' })
+  expect(await lines()).toEqual(['● dev #2 Read yellow', '→ … reviewer dim', '→ ✗ qa red'])
+  await $.agent.report(report('d')); set('d', 'idle'); set('r', 'running', 20)
+  await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'r' })
+  expect(await lines()).toEqual(['✓ dev #2 green', '→ ● reviewer #2 Read yellow', '→ ✗ qa red'])
+})
+
+test('a role keeps its first place, drawn by its latest started agent: an older one resumed after a newer one', LINE, async ($, on) => {
+  let list = [agent('d', 'dev', 'idle', undefined, 1), agent('r', 'reviewer', 'idle', undefined, 2), agent('r2', 'reviewer', 'idle', undefined, 3)]
+  on('agent.list', () => ({ value: list }))
+  on('agent.report', (_, e) => ({ text: e.text }))
+  on('tool.call', () => ({ result: {} }))
+  await $.agent.report(report('d')); await $.agent.report(report('r')); await $.agent.report(report('r2'))
+  // r resumed with SendMessage: the host gives it the resume time as its start
+  list = list.map(a => (a.id === 'r' ? { ...a, status: 'running' as const, startTime: 10 } : a))
+  await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'r' })
+  const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+  expect((await ui.findAll({ type: 'Text' })).filter(notTitle).map(x => x.text)).toEqual(['✓ dev', '→ ● reviewer #3 Read'])
   await ui.unmount()
 })
