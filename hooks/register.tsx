@@ -115,8 +115,10 @@ export const register: Register = (on, options) => {
     // started a round. The sender turns red, the roles in between go back to pending, until they run again
     const roots = ordered.filter(([, d]) => d === 0).map(([a]) => nameOf(a))
     const at = (id: string) => { const x = all.find(y => y.id === id); return x ? roots.indexOf(nameOf(x)) : -1 }
+    // a role later on the line reporting after the return means the work moved past the sender again
+    const resolved = (r: { from: string, at: number }) => all.some(x => at(x.id) > at(r.from) && (reported[x.id] ?? 0) > r.at)
     const returns = Object.entries(back).flatMap(([from, b]) => b.by.map(by => ({ from, to: at(by), at: b.at })))
-      .filter(r => r.to >= 0 && r.to < at(r.from))
+      .filter(r => r.to >= 0 && r.to < at(r.from) && !resolved(r))
     const since = (a: typeof all[number]) => returns.filter(r => r.at > (reported[a.id] ?? 0))
     const sentBack = (a: typeof all[number]) => since(a).some(r => r.from === a.id)
     const between = (a: typeof all[number]) => since(a).some(r => r.to < at(a.id) && at(a.id) < at(r.from))
