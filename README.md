@@ -1,4 +1,4 @@
-# squadbar
+# squadview
 
 A Claude Code plugin that shows, above the prompt, each sub-agent role of the
 session and where its current round stands, one role per row as a tree:
@@ -29,14 +29,14 @@ pending. Each turns green again once it runs again and passes, or once a
 role after it on the line reports: the work has moved past it, as when the
 publisher finishes after QA.
 
-squadbar shows only when the session has sub-agents, and redraws each time one
+squadview shows only when the session has sub-agents, and redraws each time one
 starts, calls a tool or reports back.
 
 ## Settings
 
 In `/config`, search `layout`:
 
-- **Layout** (`layout`): how squadbar draws.
+- **Layout** (`layout`): how squadview draws.
   - `columns` (default): one agent per row, in start order, with tree lines and
     aligned columns (name, round, tool):
 
@@ -49,7 +49,7 @@ In `/config`, search `layout`:
     ```
 
     When the tree is taller than the rows Claude Code gives the band (often
-    only one or two while Claude works), squadbar draws the `line` layout
+    only one or two while Claude works), squadview draws the `line` layout
     instead, so every agent stays in view.
   - `line`: the same entries on one line, joined by `→`, an agent started by
     another one marked `›`:
@@ -66,7 +66,7 @@ In `/config`, search `layout`:
 At the prompt of a Claude Code terminal session:
 
 ```
-/plugin install squadbar --marketplace LittlePlanetoid/squadbar
+/plugin install squadview --marketplace LittlePlanetoid/squadbar
 ```
 
 Answer `y` to add the marketplace, then pick a scope (user is first).
@@ -74,7 +74,7 @@ Answer `y` to add the marketplace, then pick a scope (user is first).
 From a shell:
 
 ```
-claude plugin install squadbar --marketplace LittlePlanetoid/squadbar
+claude plugin install squadview --marketplace LittlePlanetoid/squadbar
 ```
 
 In the desktop app: click + next to the prompt box, then Plugins, Add

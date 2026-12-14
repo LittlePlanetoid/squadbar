@@ -1,5 +1,5 @@
 {
-  "name": "squadbar",
+  "name": "squadview",
   "version": "0.4.1",
   "description": "Above the prompt: every sub-agent of the session and which ones are working now, as a tree or on one line.",
   "author": {
@@ -12,7 +12,7 @@
     "layout": {
       "type": "string",
       "title": "Layout",
-      "description": "How squadbar draws. columns (default): one agent per row, as a tree · line: one wrapped line.",
+      "description": "How squadview draws. columns (default): one agent per row, as a tree · line: one wrapped line.",
       "options": [
         "line",
         "columns"

@@ -1,14 +1,14 @@
 import { atom, read, update } from 'claude-code'
 import type { AgentStatus, Register } from 'claude-code'
 
-const lastTool = atom({ plugin: 'squadbar', key: 'lastTool' } as const, {})
-const rounds = atom({ plugin: 'squadbar', key: 'rounds' } as const, {})
-const lastReport = atom({ plugin: 'squadbar', key: 'lastReport' } as const, {})
-const clock = atom({ plugin: 'squadbar', key: 'clock' } as const, 0)
-const startedAt = atom({ plugin: 'squadbar', key: 'startedAt' } as const, {})
-const reportedAt = atom({ plugin: 'squadbar', key: 'reportedAt' } as const, {})
-const returned = atom({ plugin: 'squadbar', key: 'returned' } as const, {})
-const seen = atom({ plugin: 'squadbar', key: 'seen' } as const, {})
+const lastTool = atom({ plugin: 'squadview', key: 'lastTool' } as const, {})
+const rounds = atom({ plugin: 'squadview', key: 'rounds' } as const, {})
+const lastReport = atom({ plugin: 'squadview', key: 'lastReport' } as const, {})
+const clock = atom({ plugin: 'squadview', key: 'clock' } as const, 0)
+const startedAt = atom({ plugin: 'squadview', key: 'startedAt' } as const, {})
+const reportedAt = atom({ plugin: 'squadview', key: 'reportedAt' } as const, {})
+const returned = atom({ plugin: 'squadview', key: 'returned' } as const, {})
+const seen = atom({ plugin: 'squadview', key: 'seen' } as const, {})
 
 // pending and idle have no color: drawn dim
 const COLOR: Record<string, string> = {
