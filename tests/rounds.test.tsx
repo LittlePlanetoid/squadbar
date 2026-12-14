@@ -16,7 +16,7 @@ test('one entry per role, round number only past round 1', LINE, async ($, on) =
   on('agent.report', (_, e) => ({ text: e.text }))
   on('tool.call', () => ({ result: {} }))
   const lines = async () => {
-    const ui = await $.ui.mount({ plugin: 'squadbar', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+    const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
     const t = (await ui.findAll({ type: 'Text' })).map(x => `${x.text} ${x.props.color ?? 'dim'}`); await ui.unmount(); return t
   }
 
@@ -50,7 +50,7 @@ test('a role that passed while an earlier one still ran stays green: the earlier
   on('agent.report', (_, e) => ({ text: e.text }))
   on('tool.call', () => ({ result: {} }))
   const lines = async () => {
-    const ui = await $.ui.mount({ plugin: 'squadbar', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+    const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
     const t = (await ui.findAll({ type: 'Text' })).map(x => `${x.text} ${x.props.color ?? 'dim'}`); await ui.unmount(); return t
   }
   await $.tool.call({ tool: 'Edit', file_path: '/a', old_string: 'a', new_string: 'b', agentId: 'd' })
@@ -73,7 +73,7 @@ test('the list out of start order: roles, the latest agent and red all follow st
   on('agent.report', (_, e) => ({ text: e.text }))
   on('tool.call', () => ({ result: {} }))
   const lines = async () => {
-    const ui = await $.ui.mount({ plugin: 'squadbar', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+    const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
     const t = (await ui.findAll({ type: 'Text' })).map(x => `${x.text} ${x.props.color ?? 'dim'}`); await ui.unmount(); return t
   }
   // dev, reviewer r, dev sent back for round 2, a new reviewer r2 passes, then qa starts
@@ -90,7 +90,7 @@ test('the role that sent the work back turns red, the roles in between go back t
   on('agent.report', (_, e) => ({ text: e.text }))
   on('tool.call', () => ({ result: {} }))
   const lines = async () => {
-    const ui = await $.ui.mount({ plugin: 'squadbar', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+    const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
     const t = (await ui.findAll({ type: 'Text' })).map(x => `${x.text} ${x.props.color ?? 'dim'}`); await ui.unmount(); return t
   }
   // dev, reviewer and qa pass in turn; qa sends the work back: dev resumed
@@ -105,13 +105,33 @@ test('the role that sent the work back turns red, the roles in between go back t
   expect(await lines()).toEqual(['✓ dev #2 green', '→ ✓ reviewer #2 green', '→ ✓ qa #2 green', '→ ○ publish dim'])
 })
 
+test('a later role reporting after a return clears it: no red once the work moved past the sender', LINE, async ($, on) => {
+  const list = [agent('d', 'dev', 'idle'), agent('r', 'reviewer', 'idle'), agent('q', 'qa', 'idle'), agent('p', 'publish', 'idle')]
+  on('agent.list', () => ({ value: list }))
+  on('agent.report', (_, e) => ({ text: e.text }))
+  on('tool.call', () => ({ result: {} }))
+  const lines = async () => {
+    const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+    const t = (await ui.findAll({ type: 'Text' })).map(x => `${x.text} ${x.props.color ?? 'dim'}`); await ui.unmount(); return t
+  }
+  // dev, reviewer and qa pass; dev resumed after qa (to push): qa red, reviewer pending
+  await $.agent.report(report('d')); await $.agent.report(report('r')); await $.agent.report(report('q'))
+  await $.tool.call({ tool: 'Bash', command: 'git push', agentId: 'd' }); await $.agent.report(report('d'))
+  expect(await lines()).toEqual(['✓ dev #2 green', '→ … reviewer dim', '→ ✗ qa red', '→ ○ publish dim'])
+
+  // the publisher, after qa on the line, reports: the work moved past qa, all green
+  await $.agent.report(report('p'))
+  expect(await lines()).toEqual(['✓ dev #2 green', '→ ✓ reviewer green', '→ ✓ qa green', '→ ✓ publish green'])
+
+})
+
 test('round numbers: never drop when an old agent leaves the list, never run ahead right after a report', LINE, async ($, on) => {
   let list = [agent('r', 'reviewer', 'running')]
   on('agent.list', () => ({ value: list }))
   on('agent.report', (_, e) => ({ text: e.text }))
   on('tool.call', () => ({ result: {} }))
   const lines = async () => {
-    const ui = await $.ui.mount({ plugin: 'squadbar', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+    const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
     const t = (await ui.findAll({ type: 'Text' })).map(x => `${x.text} ${x.props.color ?? 'dim'}`); await ui.unmount(); return t
   }
   // the report arrives while the list still says running: still round 1
@@ -128,7 +148,7 @@ test('round numbers: never drop when an old agent leaves the list, never run ahe
 
 test('12 agents wrap whole onto more lines instead of squeezing', LINE, async ($, on) => {
   on('agent.list', () => ({ value: Array.from({ length: 12 }, (_, i) => agent('a' + i, 'agent-' + i, 'running')) }))
-  const ui = await $.ui.mount({ plugin: 'squadbar', surface: 'terminal', component: 'AbovePrompt', props: { ...PROPS, bodyColumns: 60 } })
+  const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: { ...PROPS, bodyColumns: 60 } })
   expect((await ui.drawn())).toMatchObject({ type: 'Box', props: { flexWrap: 'wrap' } })
   const texts = await ui.findAll({ type: 'Text' })
   expect(texts.length).toBe(12)
@@ -140,7 +160,7 @@ test('a pending agent is dim, a stopped round shows ✗ in red', LINE, async ($,
   on('agent.list', () => ({ value: [agent('p', 'docs', 'pending'), agent('s', 'qa', 'idle')] }))
   on('agent.report', (_, e) => ({ text: e.text }))
   await $.agent.report({ ...report('s'), status: 'stopped' })
-  const ui = await $.ui.mount({ plugin: 'squadbar', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+  const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
   expect((await ui.findAll({ type: 'Text' })).map(t => `${t.text} ${t.props.color ?? 'dim'}`)).toEqual(['… docs dim', '→ ✗ qa red'])
   await ui.unmount()
 })

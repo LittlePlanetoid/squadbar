@@ -20,6 +20,6 @@ export type Hidden = Record<string, 'run' | 'old'>
 
 declare module 'claude-code' {
   interface PluginState {
-    'squadbar': { lastTool: LastTool; rounds: Rounds; lastReport: LastReport; clock: Clock; startedAt: StartedAt; reportedAt: ReportedAt; returned: Returned; seen: Seen; hidden: Hidden }
+    'squadview': { lastTool: LastTool; rounds: Rounds; lastReport: LastReport; clock: Clock; startedAt: StartedAt; reportedAt: ReportedAt; returned: Returned; seen: Seen; hidden: Hidden }
   }
 }
