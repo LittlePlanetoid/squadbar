@@ -69,4 +69,9 @@ test('columns falls back to the line when the tree is taller than the band', asy
   const ui = await $.ui.mount({ plugin: 'squadbar', surface: 'terminal', component: 'AbovePrompt', props: { ...PROPS, maxRows: 1, scroll: { offset: 0, bodyRows: 1 } } })
   expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toEqual(['○ dev', '→ ● publisher'])
   await ui.unmount()
+
+  // then it stays on the line, even once the band has room again (#35)
+  const tall = await $.ui.mount({ plugin: 'squadbar', surface: 'terminal', component: 'AbovePrompt', props: { ...PROPS, maxRows: 10 } })
+  expect((await tall.findAll({ type: 'Text' })).map(t => t.text)).toEqual(['○ dev', '→ ● publisher'])
+  await tall.unmount()
 })

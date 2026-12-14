@@ -48,7 +48,8 @@ In `/config`, search `layout`:
 
     When the tree is taller than the rows Claude Code gives the band (often
     only one or two while Claude works), squadbar draws the `line` layout
-    instead, so every agent stays in view.
+    instead, so every agent stays in view. It then stays on the line for the
+    rest of the session, so the layout does not flip on each turn of Claude's.
   - `line`: the same entries on one line, joined by `→`, an agent started by
     another one marked `›`:
 
