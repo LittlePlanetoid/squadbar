@@ -12,9 +12,11 @@ export type StartedAt = Record<string, number>
 export type ReportedAt = Record<string, number>
 // agent id -> agents that started a round after it reported last (it may have sent the work back), and when
 export type Returned = Record<string, { at: number; by: string[] }>
+// agent id -> what the tree draws of an agent that reported, kept once the host drops it from the list
+export type Seen = Record<string, { id: string; name?: string; description: string; parentId?: string; startTime: number }>
 
 declare module 'claude-code' {
   interface PluginState {
-    'squadbar': { lastTool: LastTool; rounds: Rounds; lastReport: LastReport; clock: Clock; startedAt: StartedAt; reportedAt: ReportedAt; returned: Returned }
+    'squadbar': { lastTool: LastTool; rounds: Rounds; lastReport: LastReport; clock: Clock; startedAt: StartedAt; reportedAt: ReportedAt; returned: Returned; seen: Seen }
   }
 }

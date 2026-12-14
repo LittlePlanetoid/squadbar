@@ -59,8 +59,9 @@ test('layout columns, the default: one row per agent, tree lines, aligned column
   expect((await ui.findAll({ type: 'Text' })).slice(6, 8).map(t => [t.props.dimColor, t.props.color ?? 'none'])).toEqual([[true, 'none'], [false, 'yellow']])
   await ui.unmount()
 
+  // agents the host dropped once finished stay in the tree with how they ended (#29)
   list = [agent('d', 'dev', 'running')]
-  expect(await rows()).toEqual(['── ● dev'])
+  expect(await rows()).toEqual(['┌─ ● dev', '├─ ✓ reviewer', '│  └─ ✓ helper', '└─ ✓ qa'])
 })
 
 test('columns falls back to the line when the tree is taller than the band', async ($, on) => {
