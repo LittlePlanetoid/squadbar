@@ -125,7 +125,8 @@ export const register: Register = (on, options) => {
     })
 
     const { Box, Text } = $.ui.resolve(e)
-    if (options.layout === 'columns') {
+    // a tree taller than the band's rows would scroll, one row showing while Claude works: draw the line instead
+    if (options.layout === 'columns' && entries.length <= e.props.maxRows) {
       // one row per entry, tree lines as the tree command draws them, then aligned columns
       const more: boolean[] = [] // per depth: does an entry of that level still follow
       const rows = entries.map((x, k) => {
