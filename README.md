@@ -28,7 +28,13 @@ again next. When QA sends the work back to dev, QA turns red and the reviewer
 pending. Each turns green again once it runs again and passes.
 
 squadbar shows only when the session has sub-agents, and redraws each time one
-starts, calls a tool or reports back.
+starts, calls a tool or reports back. Once no agent is running, waiting or
+pending, the finished run stays on screen until you send your next prompt, or
+for two minutes after the last agent's report, whichever comes first; then the
+band clears. If one of its agents is resumed, the run comes back as it was,
+round counts and red marks included. A new agent starts a fresh run instead:
+round counts, red marks and the layout start over, and the old agents stay
+hidden.
 
 ## Settings
 
@@ -48,8 +54,8 @@ In `/config`, search `layout`:
 
     When the tree is taller than the rows Claude Code gives the band (often
     only one or two while Claude works), squadbar draws the `line` layout
-    instead, so every agent stays in view. It then stays on the line for the
-    rest of the session, so the layout does not flip on each turn of Claude's.
+    instead, so every agent stays in view. It then stays on the line until a
+    new run starts, so the layout does not flip on each turn of Claude's.
   - `line`: the same entries on one line, joined by `→`, an agent started by
     another one marked `›`:
 
@@ -81,7 +87,10 @@ marketplace with `LittlePlanetoid/squadbar`, then Add plugin.
 
 ## Limits
 
-- Finished agents stay listed until the session ends.
+- A prompt sent while an agent still runs does not clear the band: the next
+  prompt or the two-minute wait after the last one finishes does.
+- An agent of an earlier run resumed after a new run started joins the new
+  run, from round 1.
 - Green means the agent finished its round, not that its result was good: a
   reviewer that asks for changes shows green until the work goes back to an
   earlier role.
