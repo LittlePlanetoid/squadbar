@@ -174,7 +174,7 @@ test('a resumed role keeps its place: the host gives it the resume time as its s
   on('tool.call', () => ({ result: {} }))
   const lines = async () => {
     const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
-    const t = (await ui.findAll({ type: 'Text' })).map(x => `${x.text} ${x.props.color ?? 'dim'}`); await ui.unmount(); return t
+    const t = (await ui.findAll({ type: 'Text' })).filter(notTitle).map(x => `${x.text} ${x.props.color ?? 'dim'}`); await ui.unmount(); return t
   }
   const set = (id: string, status: S, startTime?: number) => { list = list.map(a => (a.id === id ? { ...a, status, startTime: startTime ?? a.startTime } : a)) }
 
@@ -200,6 +200,6 @@ test('a role keeps its first place, drawn by its latest started agent: an older 
   list = list.map(a => (a.id === 'r' ? { ...a, status: 'running' as const, startTime: 10 } : a))
   await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'r' })
   const ui = await $.ui.mount({ plugin: 'squadview', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
-  expect((await ui.findAll({ type: 'Text' })).map(x => x.text)).toEqual(['✓ dev', '→ ● reviewer #3 Read'])
+  expect((await ui.findAll({ type: 'Text' })).filter(notTitle).map(x => x.text)).toEqual(['✓ dev', '→ ● reviewer #3 Read'])
   await ui.unmount()
 })
