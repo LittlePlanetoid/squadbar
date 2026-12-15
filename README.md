@@ -48,18 +48,21 @@ working.
 
 ## Install
 
-At the prompt of a Claude Code terminal session:
+squadview is not in the official plugin directory, so you add its GitHub repo as
+a marketplace first. At the prompt of a Claude Code terminal session:
 
 ```
-/plugin install squadview --marketplace LittlePlanetoid/squadview
+/plugin marketplace add https://github.com/LittlePlanetoid/squadview
+/plugin install squadview@squadview
 ```
 
-Answer `y` to add the marketplace, then pick a scope (user is first).
+Then pick a scope (user is first).
 
 From a shell:
 
 ```
-claude plugin install squadview --marketplace LittlePlanetoid/squadview
+claude plugin marketplace add https://github.com/LittlePlanetoid/squadview
+claude plugin install squadview@squadview
 ```
 
 In the desktop app: click + next to the prompt box, then Plugins, Add
