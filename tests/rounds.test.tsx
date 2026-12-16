@@ -42,8 +42,8 @@ test('round number only past round 1, counted per row across the agents of that 
   await done('d'); await done('r'); await resume('d')
   expect(await rows()).toEqual(['● dev #2 Read yellow', '✗ reviewer red'])
 
-  // a new reviewer agent runs round 2 and fails
-  await done('d'); await start('r2', 'reviewer'); await done('r2', 'failed')
+  // a new reviewer agent, started while dev still works, runs round 2 and fails
+  await start('r2', 'reviewer'); await done('d'); await done('r2', 'failed')
   expect(await rows()).toEqual(['✓ dev #2 green', '✗ reviewer #2 red'])
 })
 

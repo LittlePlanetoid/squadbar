@@ -105,3 +105,68 @@ test('a new agent once the squad cleared starts a new squad: it replaces the old
   set('d', 'running'); await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'd' })
   expect(await block()).toEqual(['run 2 · qa', '● qa'])
 })
+
+// a dev run after a finished one: no prompt and no two quiet minutes in between
+const team = async (start: (id: string, name: string) => Promise<void>, sfx: string) => {
+  for (const n of ['dev', 'reviewer', 'qa', 'publisher']) await start(`${n}${sfx}`, `${n}${sfx}`)
+}
+const finish = async (done: (id: string) => Promise<void>, sfx: string) => {
+  for (const n of ['dev', 'reviewer', 'qa', 'publisher']) await done(`${n}${sfx}`)
+}
+
+test('a new team of another issue once the last one finished starts a new run with its own rows', async ($, on) => {
+  const { start, done, block } = setup(on, $)
+  await team(start, '-57'); await finish(done, '-57')
+  await team(start, '-12')
+  expect(await block()).toEqual(['run 2 · dev-12', '● dev-12', '● reviewer-12', '● qa-12', '● publisher-12'])
+})
+
+test('a new agent of a name the finished squad has starts a new run', async ($, on) => {
+  const { start, done, block } = setup(on, $)
+  await team(start, ''); await finish(done, '')
+  await start('d2', 'dev')
+  expect(await block()).toEqual(['run 2 · dev', '● dev'])
+})
+
+test('a late member of the same issue joins the finished squad, however late', async ($, on) => {
+  const { clock, start, done, block } = setup(on, $)
+  for (const n of ['dev-57', 'reviewer-57', 'qa-57']) { await start(n, n); await done(n) }
+  await clock.advance(90_000)
+  await start('publisher-57', 'publisher-57')
+  expect(await block()).toEqual(['run 1 · dev-57', '✓ dev-57', '✓ reviewer-57', '✓ qa-57', '● publisher-57'])
+})
+
+test('a new agent without an issue number joins the finished squad: a resume after it stays in the run', async ($, on) => {
+  const { set, start, done, block } = setup(on, $)
+  await team(start, '-57'); await finish(done, '-57')
+  await start('e', 'explore'); await done('e')
+  await $.agent.spawn({ ...SPAWN, resume: { agentId: 'dev-57' } }); set('dev-57', 'running')
+  // '✗ explore' records today's behaviour (QA-6: a helper takes the red mark), not a goal
+  expect(await block()).toEqual(['run 1 · dev-57', '● dev-57 #2', '… reviewer-57', '… qa-57', '… publisher-57', '✗ explore'])
+})
+
+test('a second helper of one name between rounds joins: the team keeps its run', async ($, on) => {
+  const { set, start, done, block } = setup(on, $)
+  await team(start, '-57'); await finish(done, '-57')
+  await start('e', 'explore'); await done('e')
+  await $.agent.spawn({ ...SPAWN, resume: { agentId: 'dev-57' } }); set('dev-57', 'running'); await done('dev-57')
+  await start('e2', 'explore'); await done('e2')
+  await $.agent.spawn({ ...SPAWN, resume: { agentId: 'reviewer-57' } }); set('reviewer-57', 'running')
+  expect(await block()).toEqual(['run 1 · dev-57', '✓ dev-57 #2', '● reviewer-57 #2', '… qa-57', '… publisher-57', '✗ explore #2'])
+})
+
+test('a finished member resumed after a long wait stays in its run', async ($, on) => {
+  const { clock, set, start, done, block } = setup(on, $)
+  await team(start, '-57'); await finish(done, '-57')
+  await clock.advance(90_000)
+  await $.agent.spawn({ ...SPAWN, resume: { agentId: 'dev-57' } }); set('dev-57', 'running')
+  // the publisher reported last: it sent the work back, the rows in between run again
+  expect(await block()).toEqual(['run 1 · dev-57', '● dev-57 #2', '… reviewer-57', '… qa-57', '✗ publisher-57'])
+})
+
+test('a new agent of another issue while a member still runs joins the squad', async ($, on) => {
+  const { start, done, block } = setup(on, $)
+  await team(start, '-57'); for (const n of ['reviewer-57', 'qa-57', 'publisher-57']) await done(n)
+  await start('dev-12', 'dev-12')
+  expect(await block()).toEqual(['run 1 · dev-57', '● dev-57', '✓ reviewer-57', '✓ qa-57', '✓ publisher-57', '● dev-12'])
+})
