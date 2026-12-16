@@ -184,8 +184,9 @@ export const register: Register = on => {
     const at = (id: string) => s.rows.indexOf(s.of[id] ?? '')
     // work sent back: an agent (from) reported last before an earlier row (to) started a round. The sender turns red,
     // the rows in between go back to pending, until they run again
-    // a later row reporting after the return means the work moved past the sender again
-    const resolved = (r: { from: string, at: number }) => Object.keys(s.of).some(x => at(x) > at(r.from) && (reported[x] ?? 0) > r.at)
+    // a later row starting or reporting after the return means the work moved past the sender again
+    const resolved = (r: { from: string, at: number }) =>
+      Object.keys(s.of).some(x => at(x) > at(r.from) && Math.max(started[x] ?? 0, reported[x] ?? 0) > r.at)
     const returns = Object.entries(back).flatMap(([from, b]) => b.by.map(by => ({ from, to: at(by), at: b.at })))
       .filter(r => r.to >= 0 && r.to < at(r.from) && !resolved(r))
     const since = (id: string) => returns.filter(r => r.at > (reported[id] ?? 0))
