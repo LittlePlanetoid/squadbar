@@ -32,8 +32,8 @@ before an earlier row (one started before it) began a new round, as when dev is 
 after the reviewer. The rows between the two go back to pending `…`: they run
 again next. When QA sends the work back to dev, QA turns red and the reviewer
 pending. Each turns green again once it runs again and passes, or once a
-row after it reports: the work has moved past it, as when the
-publisher finishes after QA.
+row after it starts or reports: the work has moved past it, as when the
+publisher starts after QA.
 
 squadview redraws each time a squad agent starts, calls a tool or reports
 back. Once no agent of the squad is running, waiting or pending, the finished

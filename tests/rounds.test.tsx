@@ -84,6 +84,16 @@ test('a later row reporting after a return clears it: the work moved past the se
   expect(await rows()).toEqual(['✓ dev #2 green', '✓ reviewer green', '✓ qa green', '✓ publish green'])
 })
 
+test('a later row starting after a return clears it: the publisher starts once dev pushed after qa', async ($, on) => {
+  const { start, resume, done, rows } = setup(on, $)
+  await start('d', 'dev'); await done('d'); await start('r', 'reviewer'); await done('r'); await start('q', 'qa'); await done('q')
+  // dev resumed after qa, to commit and push: qa red, the reviewer pending until a later row starts
+  await resume('d'); await done('d')
+  expect(await rows()).toEqual(['✓ dev #2 green', '… reviewer dim', '✗ qa red'])
+  await start('p', 'publish')
+  expect(await rows()).toEqual(['✓ dev #2 green', '✓ reviewer green', '✓ qa green', '● publish yellow'])
+})
+
 test('a pending agent is dim, a stopped round shows ✗ in red', async ($, on) => {
   const { start, done, rows } = setup(on, $)
   await start('p', 'docs', 'pending'); await start('s', 'qa')
