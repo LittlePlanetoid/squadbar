@@ -62,8 +62,8 @@ test('rows keep their place across rounds and resumes, and finished agents keep 
   // dev resumed with SendMessage, a new reviewer agent of the same name takes the reviewer's row
   await $.agent.spawn({ ...SPAWN, resume: { agentId: 'd' } }); set('d', 'running')
   expect(await block()).toEqual(['run 1 · dev', '● dev       #2', '✗ reviewer'])
-  await done('d')
-  await start('r2', 'reviewer')
+  // started while dev still works: a new agent of a name already there once the squad finished starts a new run
+  await start('r2', 'reviewer'); await done('d')
   await $.tool.call({ tool: 'Grep', pattern: 'x', agentId: 'r2' })
   expect(await block()).toEqual(['run 1 · dev', '✓ dev       #2', '● reviewer  #2  Grep'])
   // the host drops both: they stay, with how they ended

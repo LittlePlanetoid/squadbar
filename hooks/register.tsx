@@ -1,5 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { AgentStatus, EngineInterface, Register } from 'claude-code'
+import type { Squad } from '../types'
 
 const lastTool = atom({ plugin: 'squadview', key: 'lastTool' } as const, {})
 const rounds = atom({ plugin: 'squadview', key: 'rounds' } as const, {})
@@ -55,10 +56,22 @@ async function member($: $, id: string) {
   return true
 }
 
+// one of the squad's agents runs, waits or is pending
+async function working($: EngineInterface, s: Squad) {
+  return (await $.agent.list()).some(a => s.of[a.id] && BUSY.includes(a.status))
+}
+
+// a name's issue suffix: dev-57 -> 57, '' for none
+const suffix = (name: string) => /-(\d+)$/.exec(name)?.[1] ?? ''
+
+// the next squad, replacing x: state is keyed by agent id or squad number, so the old one's is never read
+function newSquad(x: Squad, task: string): Squad {
+  return { n: x.n + 1, task, isHidden: false, of: {}, rows: [] }
+}
+
 // the squad is over unless one of its agents works: the block clears, kept in case it goes on
 async function clear($: EngineInterface) {
-  const s = await read($, squad)
-  if ((await $.agent.list()).some(a => s.of[a.id] && BUSY.includes(a.status))) return false
+  if (await working($, await read($, squad))) return false
   await update($, squad, x => ({ ...x, isHidden: true }))
   return true
 }
@@ -94,11 +107,18 @@ export const register: Register = on => {
       const me = (await $.agent.list()).find(a => a.id === id)
       const name = me ? me.name ?? me.description : e.description ?? id
       const task = me?.description ?? e.description ?? ''
-      // one update, so agents spawned at once never both start a squad. A new agent once the squad cleared starts a
-      // new one that replaces it (state keyed by agent id or squad number, so the old one's is never read); a row per
-      // name, in first-start order: an agent of a name already there takes that row
+      // a new agent starts a new squad that replaces the current one once it cleared, or once it is finished and the
+      // agent is of a new team: a name with an issue suffix no row has, or a name it already has (unsuffixed: only in a
+      // squad with no suffixed row, a plain-name team). A late member, or a helper without a suffix between rounds, joins
+      const s = await read($, squad)
+      const idle = !(await working($, s))
+      // one update, so agents spawned at once never both start a squad (idle counts only if no other spawn replaced s
+      // since); a row per name, in first-start order: an agent of a name already there takes that row
       await update($, squad, x => {
-        const b = !x.of[id] && x.isHidden ? { n: x.n + 1, task, isHidden: false, of: {}, rows: [] } : x
+        const own = suffix(name)
+        const repeat = x.rows.includes(name) && (own !== '' || x.rows.every(r => suffix(r) === ''))
+        const team = repeat || (own !== '' && !x.rows.some(r => suffix(r) === own))
+        const b = !x.of[id] && (x.isHidden || (idle && x.n === s.n && team)) ? newSquad(x, task) : x
         return { ...b, isHidden: false, of: { ...b.of, [id]: name }, rows: b.rows.includes(name) ? b.rows : [...b.rows, name] }
       })
       await update($, lastTool, m => ({ ...m, [id]: '' }))

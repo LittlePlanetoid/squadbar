@@ -18,9 +18,9 @@ title gives the run's number and its task (what its first agent was asked to
 do). Each agent name has one row, in the order they first started, from round 2
 on with its round number (`#2`) and, while it runs, the tool it is using. A row
 never moves nor goes away while the squad lives: a resumed agent, or a new agent
-of the same name, keeps its row, and a finished agent keeps its last state. An
-agent with no name shows its task. Agents started by another agent (helpers)
-are not shown and count for nothing.
+of the same name started while the squad works, keeps its row, and a finished
+agent keeps its last state. An agent with no name shows its task. Agents started
+by another agent (helpers) are not shown and count for nothing.
 
 Colors: yellow in progress (with the tool a running agent is using), green
 passed, red failed, stopped or sent the work back, dim not started or not run yet. Icons: `●`
@@ -43,8 +43,15 @@ first; then the block clears. If one of its agents is resumed, the squad comes
 back as it was, round counts and red marks included. A new agent started once
 the block cleared starts a new squad instead, with the next run number: it
 replaces the old one, round counts and red marks start over, and the old agents
-are gone from the block. An agent stopped without a report counts as no longer
-working.
+are gone from the block. So does a new agent started while the block still shows
+a finished squad (none of its agents running, waiting or pending) when it is of
+a new team: its name ends in an issue number none of the squad's rows has
+(`dev-12` after `dev-57`), or the squad already has a row of its name (a second
+`dev`). A name without an issue number starts a new run only by repeating a row
+of a squad with no issue numbers: a second `explore` helper of a `-57` team joins.
+Any other new agent joins the squad, however late, and a resumed agent of the
+current squad always stays in it. An agent stopped without a report counts as no
+longer working.
 
 ## Install
 
@@ -72,6 +79,9 @@ marketplace with `LittlePlanetoid/squadview`, then Add plugin.
 
 - A prompt sent while an agent still runs does not clear the block: the next
   prompt or the two-minute wait after the last one finishes does.
+- A new team started while an agent of the last one still runs joins its run.
+- A new agent of a name already in a finished run (say after one was killed)
+  starts a new run, if the name has an issue number or the run has none.
 - When Claude Code gives the band fewer rows than the block needs (often only
   one or two while Claude works), it cuts the block: there is no one-line
   fallback.
@@ -85,8 +95,12 @@ marketplace with `LittlePlanetoid/squadview`, then Add plugin.
 - Names are padded by character count: wide characters (emoji, CJK) can break
   the alignment.
 - An agent of an older squad resumed after a new one started joins the current
-  squad as a row, or starts a new squad if the block is cleared; its tool calls
-  alone count for nothing.
+  squad as a row, or starts a new squad if the block is cleared, or if the
+  current squad is finished and its name is of another issue or repeats a row
+  (a name with an issue number, or any name in a squad without numbers); its
+  tool calls alone count for nothing.
+- A name ending in `-<number>` is read as an issue number: numbered agents
+  (`worker-2` after a finished `worker-1`) start a new run.
 - A teammate running in its own terminal pane shows the status it last wrote.
 
 ## Develop
