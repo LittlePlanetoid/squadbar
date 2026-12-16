@@ -39,8 +39,13 @@ squadview redraws each time a squad agent starts, calls a tool or reports
 back. Once no agent of the squad is running, waiting or pending, the finished
 squad stays on screen until you send your next prompt, or for two minutes after
 its last spawn, report or resumed round with nothing running, whichever comes
-first; then the block clears. If one of its agents is resumed, the squad comes
-back as it was, round counts and red marks included. A new agent started once
+first; then the block clears. If one of its agents is resumed after the two
+minutes cleared it, the squad comes back as it was, round counts and red marks
+included. Once you send a prompt after it finished (before or after the two
+minutes), you have moved on: an agent resumed with SendMessage starts a new
+squad instead, with the next run number and its task as title, round counts
+from 1; other agents resumed then join it. Until one is resumed, tool calls or
+reports of the old agents do not bring the block back. A new agent started once
 the block cleared starts a new squad instead, with the next run number: it
 replaces the old one, round counts and red marks start over, and the old agents
 are gone from the block. So does a new agent started while the block still shows
@@ -50,8 +55,8 @@ a new team: its name ends in an issue number none of the squad's rows has
 `dev`). A name without an issue number starts a new run only by repeating a row
 of a squad with no issue numbers: a second `explore` helper of a `-57` team joins.
 Any other new agent joins the squad, however late, and a resumed agent of the
-current squad always stays in it. An agent stopped without a report counts as no
-longer working.
+current squad stays in it unless your prompt cleared the block. An agent stopped
+without a report counts as no longer working.
 
 ## Install
 

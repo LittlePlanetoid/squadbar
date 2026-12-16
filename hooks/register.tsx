@@ -48,10 +48,11 @@ async function markReturn($: $, by: string) {
   await update($, returned, m => ({ ...m, [last]: { at, by: [...((m[last]?.at ?? 0) > (reports[last] ?? 0) ? m[last]?.by ?? [] : []), by] } }))
 }
 
-// an agent of the squad works: the block comes back if it was cleared. false for any other agent (a helper)
+// an agent of the squad works: the block comes back if it was cleared. false for any other agent (a helper), and
+// once a prompt of the person cleared the squad: only a resume (agent.spawn) starts its next run
 async function member($: $, id: string) {
   const s = await read($, squad)
-  if (!s.of[id]) return false
+  if (!s.of[id] || (s.isHidden && s.clearedBy === 'person')) return false
   if (s.isHidden) await update($, squad, x => ({ ...x, isHidden: false }))
   return true
 }
@@ -64,15 +65,18 @@ async function working($: EngineInterface, s: Squad) {
 // a name's issue suffix: dev-57 -> 57, '' for none
 const suffix = (name: string) => /-(\d+)$/.exec(name)?.[1] ?? ''
 
-// the next squad, replacing x: state is keyed by agent id or squad number, so the old one's is never read
+// the next squad, replacing x: round counts are keyed by squad number and start over; state keyed by agent id
+// (last report, spawn and report times, returns) is read only for agents in the squad, so it carries over only for an
+// old agent resumed into it, as that agent's latest round
 function newSquad(x: Squad, task: string): Squad {
   return { n: x.n + 1, task, isHidden: false, of: {}, rows: [] }
 }
 
-// the squad is over unless one of its agents works: the block clears, kept in case it goes on
-async function clear($: EngineInterface) {
+// the squad is over unless one of its agents works: the block clears, kept in case it goes on. by: what cleared it;
+// the quiet timer after a prompt leaves it cleared by the person
+async function clear($: EngineInterface, by: 'person' | 'quiet') {
   if (await working($, await read($, squad))) return false
-  await update($, squad, x => ({ ...x, isHidden: true }))
+  await update($, squad, x => ({ ...x, isHidden: true, clearedBy: x.isHidden && x.clearedBy === 'person' ? 'person' : by }))
   return true
 }
 
@@ -90,12 +94,12 @@ async function arm($: EngineInterface) {
 }
 async function quiet($: EngineInterface, t: number) {
   if ((await latest($)) !== t) return
-  if (!(await clear($))) return arm($)
+  if (!(await clear($, 'quiet'))) return arm($)
 }
 
 export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
-    if (PERSON.includes(e.origin.kind)) await clear($)
+    if (PERSON.includes(e.origin.kind)) await clear($, 'person')
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -107,7 +111,8 @@ export const register: Register = on => {
       const me = (await $.agent.list()).find(a => a.id === id)
       const name = me ? me.name ?? me.description : e.description ?? id
       const task = me?.description ?? e.description ?? ''
-      // a new agent starts a new squad that replaces the current one once it cleared, or once it is finished and the
+      // a new agent starts a new squad that replaces the current one once it cleared (a resumed member too, if a prompt
+      // of the person cleared it), or once it is finished and the
       // agent is of a new team: a name with an issue suffix no row has, or a name it already has (unsuffixed: only in a
       // squad with no suffixed row, a plain-name team). A late member, or a helper without a suffix between rounds, joins
       const s = await read($, squad)
@@ -118,7 +123,8 @@ export const register: Register = on => {
         const own = suffix(name)
         const repeat = x.rows.includes(name) && (own !== '' || x.rows.every(r => suffix(r) === ''))
         const team = repeat || (own !== '' && !x.rows.some(r => suffix(r) === own))
-        const b = !x.of[id] && (x.isHidden || (idle && x.n === s.n && team)) ? newSquad(x, task) : x
+        const fresh = x.isHidden ? !x.of[id] || x.clearedBy === 'person' : !x.of[id] && idle && x.n === s.n && team
+        const b = fresh ? newSquad(x, task) : x
         return { ...b, isHidden: false, of: { ...b.of, [id]: name }, rows: b.rows.includes(name) ? b.rows : [...b.rows, name] }
       })
       await update($, lastTool, m => ({ ...m, [id]: '' }))

@@ -13,8 +13,9 @@ export type ReportedAt = Record<string, number>
 // agent id -> agents that started a round after it reported last (it may have sent the work back), and when
 export type Returned = Record<string, { at: number; by: string[] }>
 // the squad: the agents the main session started. n: its number, task: its first agent's task; isHidden: cleared, kept
-// in case it goes on; of: agent id -> its row's name; rows: the names, in first-start order
-export type Squad = { n: number; task: string; isHidden: boolean; of: Record<string, string>; rows: string[] }
+// in case it goes on; clearedBy: what cleared it (a prompt of the person, or the quiet timer), read only while hidden;
+// of: agent id -> its row's name; rows: the names, in first-start order
+export type Squad = { n: number; task: string; isHidden: boolean; clearedBy?: 'person' | 'quiet'; of: Record<string, string>; rows: string[] }
 
 declare module 'claude-code' {
   interface PluginState {
