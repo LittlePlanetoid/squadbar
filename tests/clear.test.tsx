@@ -72,25 +72,56 @@ test('an agent killed without a report still clears the block two minutes on', a
   expect(await block()).toEqual([])
 })
 
-// the block cleared between two rounds, by either trigger, then dev resumed: the squad comes back as it was
-for (const by of ['a prompt', 'the two-minute wait'] as const) {
-  test(`a squad cleared by ${by} comes back whole once one of its agents works again`, async ($, on) => {
-    const { clock, set, start, done, block } = setup(on, $)
-    await start('d', 'dev'); await start('r', 'reviewer')
-    await done('d'); await done('r')
-    set('d', 'running'); await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'd' }); await done('d')
-    expect(await block()).toEqual(['run 1 · dev', '✓ dev #2', '✗ reviewer'])
+// dev finished round 2 after the reviewer: the run has a round count and a red mark
+const twoRounds = async ($: Parameters<TestBody>[0], { set, start, done }: ReturnType<typeof setup>) => {
+  await start('d', 'dev'); await start('r', 'reviewer')
+  await done('d'); await done('r')
+  set('d', 'running'); await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'd' }); await done('d')
+}
 
-    if (by === 'a prompt') await $.prompt.submit(PROMPT)
-    else await clock.advance(120_000)
+test('a squad cleared by the two-minute wait comes back whole once one of its agents works again', async ($, on) => {
+  const t = setup(on, $); const { clock, set, block } = t
+  await twoRounds($, t)
+  expect(await block()).toEqual(['run 1 · dev', '✓ dev #2', '✗ reviewer'])
+  await clock.advance(120_000)
+  expect(await block()).toEqual([])
+
+  // SendMessage resumes dev: a spawn with resume, which starts its round and is no new squad
+  await $.agent.spawn({ ...SPAWN, resume: { agentId: 'd' } }); set('d', 'running')
+  await $.tool.call({ tool: 'Edit', file_path: '/a', old_string: 'a', new_string: 'b', agentId: 'd' })
+  expect(await block()).toEqual(['run 1 · dev', '● dev #3 Edit', '✗ reviewer'])
+})
+
+// the person moved on: the old run is over, resumed agents start the next one, rounds from 1, no red marks. A quiet
+// timer before or after the prompt changes nothing
+for (const by of ['a prompt', 'a prompt, then the two-minute wait', 'the two-minute wait, then a prompt'] as const) {
+  test(`members resumed after ${by} cleared the squad start a new run together`, async ($, on) => {
+    const t = setup(on, $); const { clock, set, block } = t
+    await twoRounds($, t)
+    if (by.startsWith('the two')) await clock.advance(120_000)
+    await $.prompt.submit(PROMPT)
+    if (by.endsWith('wait')) await clock.advance(120_000)
     expect(await block()).toEqual([])
 
-    // SendMessage resumes dev: a spawn with resume, which starts its round and is no new squad
     await $.agent.spawn({ ...SPAWN, resume: { agentId: 'd' } }); set('d', 'running')
     await $.tool.call({ tool: 'Edit', file_path: '/a', old_string: 'a', new_string: 'b', agentId: 'd' })
-    expect(await block()).toEqual(['run 1 · dev', '● dev #3 Edit', '✗ reviewer'])
+    expect(await block()).toEqual(['run 2 · dev', '● dev Edit'])
+    await $.agent.spawn({ ...SPAWN, resume: { agentId: 'r' } }); set('r', 'running')
+    expect(await block()).toEqual(['run 2 · dev', '● dev Edit', '● reviewer'])
   })
 }
+
+test('after a prompt cleared the squad, a tool call or a late report of a member alone keeps it hidden', async ($, on) => {
+  const t = setup(on, $); const { set, done, block } = t
+  await twoRounds($, t)
+  await $.prompt.submit(PROMPT)
+  set('d', 'running'); await $.tool.call({ tool: 'Read', file_path: '/a', agentId: 'd' })
+  expect(await block()).toEqual([])
+  await $.agent.report(report('r'))
+  expect(await block()).toEqual([])
+  await done('d')
+  expect(await block()).toEqual([])
+})
 
 test('a new agent once the squad cleared starts a new squad: it replaces the old one', async ($, on) => {
   const { set, start, done, block } = setup(on, $)
