@@ -1,6 +1,6 @@
 {
   "name": "squadview",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Above the prompt: the squad of sub-agents the session started, one row per agent with its state, round and tool, under the run title.",
   "author": {
     "name": "LittlePlanetoid"
