@@ -9,7 +9,7 @@ const clock = atom({ plugin: 'squadview', key: 'clock' } as const, 0)
 const startedAt = atom({ plugin: 'squadview', key: 'startedAt' } as const, {})
 const reportedAt = atom({ plugin: 'squadview', key: 'reportedAt' } as const, {})
 const returned = atom({ plugin: 'squadview', key: 'returned' } as const, {})
-const squad = atom({ plugin: 'squadview', key: 'squad' } as const, { n: 0, task: '', isHidden: true, of: {}, rows: [] })
+const squad = atom({ plugin: 'squadview', key: 'squad' } as const, { n: 0, task: '', isHidden: true, of: {}, names: {}, rows: [] })
 
 // how long a finished squad stays on the band with nothing running, unless the person sends a prompt first
 const QUIET_MS = 2 * 60 * 1000
@@ -29,6 +29,21 @@ const ICON: Record<AgentStatus | 'stopped', string> = {
 }
 
 type $ = Parameters<typeof read>[0]
+
+// the run log: AI_env provides /logs; a hooks module has no Node and $.fs has no append, so `sh >>` appends. A missing
+// or read-only /logs fails the redirect (never creating it) and the line is dropped. Lines queue so they stay in order,
+// and nobody awaits them. Only names, states and numbers: never a task, prompt or tool input
+const LOG = '/logs/squadview.log'
+let logged = Promise.resolve()
+function log($: EngineInterface, level: 'INFO' | 'ERROR', event: string, detail = '') {
+  const line = [new Date().toISOString().replace(/\.\d+Z$/, 'Z'), level, event, detail.replace(/[\r\n]/g, ' ')].filter(Boolean).join(' ')
+  logged = logged.then(() => $.process.run(['sh', '-c', 'printf "%s\\n" "$1" >> "$2"', 'sh', line, LOG], { timeoutMs: 2000 })).then(() => {}, () => {})
+}
+// an agent's own name, kept at spawn as the host stops listing it once finished; '-' for none
+const who = (s: Squad, id: string) => s.names?.[id] ?? '-'
+// rows drawn red as sent back, "squad row", at the last draw: a change is logged once
+// shortcut: a reload empties this, so a row already red logs sendback again; keep it in an atom if that matters
+let sentBack = new Set<string>()
 
 // a counter, not Date.now(): two events in the same millisecond must still be ordered
 async function tick($: $) {
@@ -69,13 +84,15 @@ const suffix = (name: string) => /-(\d+)$/.exec(name)?.[1] ?? ''
 // (last report, spawn and report times, returns) is read only for agents in the squad, so it carries over only for an
 // old agent resumed into it, as that agent's latest round
 function newSquad(x: Squad, task: string): Squad {
-  return { n: x.n + 1, task, isHidden: false, of: {}, rows: [] }
+  return { n: x.n + 1, task, isHidden: false, of: {}, names: {}, rows: [] }
 }
 
 // the squad is over unless one of its agents works: the block clears, kept in case it goes on. by: what cleared it;
 // the quiet timer after a prompt leaves it cleared by the person
 async function clear($: EngineInterface, by: 'person' | 'quiet') {
-  if (await working($, await read($, squad))) return false
+  const s = await read($, squad)
+  if (await working($, s)) return false
+  if (!s.isHidden) log($, 'INFO', 'clear', `run ${s.n} by ${by}`)
   await update($, squad, x => ({ ...x, isHidden: true, clearedBy: x.isHidden && x.clearedBy === 'person' ? 'person' : by }))
   return true
 }
@@ -90,7 +107,7 @@ async function latest($: $) {
 // then, so an agent killed without a report still ends the squad
 async function arm($: EngineInterface) {
   const t = await latest($)
-  $.clock.after(QUIET_MS, () => { quiet($, t).catch(() => {}) })
+  $.clock.after(QUIET_MS, () => { quiet($, t).catch(() => log($, 'ERROR', 'quiet', 'failed')) })
 }
 async function quiet($: EngineInterface, t: number) {
   if ((await latest($)) !== t) return
@@ -101,7 +118,7 @@ export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
     if (PERSON.includes(e.origin.kind)) await clear($, 'person')
     return next(e)
-  }).catch(($, e, next) => next(e))
+  }).catch(($, e, next) => { log($, 'ERROR', 'prompt.submit', next.error.kind); return next(e) })
 
   on('agent.spawn', async ($, e, next) => {
     const r = await next(e)
@@ -125,8 +142,11 @@ export const register: Register = on => {
         const team = repeat || (own !== '' && !x.rows.some(r => suffix(r) === own))
         const fresh = x.isHidden ? !x.of[id] || x.clearedBy === 'person' : !x.of[id] && idle && x.n === s.n && team
         const b = fresh ? newSquad(x, task) : x
-        return { ...b, isHidden: false, of: { ...b.of, [id]: name }, rows: b.rows.includes(name) ? b.rows : [...b.rows, name] }
+        return { ...b, isHidden: false, of: { ...b.of, [id]: name }, names: { ...b.names, [id]: me?.name ?? '-' }, rows: b.rows.includes(name) ? b.rows : [...b.rows, name] }
       })
+      const n = (await read($, squad)).n
+      if (n !== s.n) log($, 'INFO', 'squad', `run ${n}`)
+      log($, 'INFO', 'start', `${me?.name ?? '-'} run ${n}`)
       await update($, lastTool, m => ({ ...m, [id]: '' }))
       const t = await tick($)
       await update($, startedAt, m => ({ ...m, [id]: t }))
@@ -134,7 +154,7 @@ export const register: Register = on => {
       await arm($)
     }
     return r
-  }).catch(($, e, next) => next(e)) // a failed state write never blocks the agent
+  }).catch(($, e, next) => { log($, 'ERROR', 'agent.spawn', next.error.kind); return next(e) }) // a failed state write never blocks the agent
 
   on('agent.report', async ($, e, next) => {
     const id = e.agentId
@@ -146,12 +166,14 @@ export const register: Register = on => {
       const t = await tick($)
       await update($, reportedAt, m => ({ ...m, [id]: t }))
       // counted per squad and row name: a row keeps its count across the agents of that name
-      await update($, rounds, m => ({ ...m, [role]: (m[role] ?? 0) + 1 }))
+      let n = 0
+      await update($, rounds, m => ({ ...m, [role]: (n = (m[role] ?? 0) + 1) }))
       await update($, lastReport, m => ({ ...m, [id]: e.status }))
+      log($, 'INFO', 'report', `${who(s, id)} ${e.status} run ${s.n} round ${n}`)
       await arm($)
     }
     return next(e)
-  }).catch(($, e, next) => next(e))
+  }).catch(($, e, next) => { log($, 'ERROR', 'agent.report', next.error.kind); return next(e) })
 
   on('tool.call', async ($, e, next) => {
     const id = e.agentId
@@ -167,7 +189,7 @@ export const register: Register = on => {
       }
     }
     return next(e)
-  }).catch(($, e, next) => next(e))
+  }).catch(($, e, next) => { log($, 'ERROR', 'tool.call', next.error.kind); return next(e) })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const s = await read($, squad)
@@ -203,11 +225,19 @@ export const register: Register = on => {
       // an agent the host no longer lists has finished: idle, so it shows how its last round ended
       const status = listed.find(a => a.id === id)?.status ?? 'idle'
       let state: keyof typeof ICON = status === 'idle' ? ended[id] ?? 'idle' : status
-      if (state === 'completed') state = since(id).some(r => r.from === id) ? 'failed' : since(id).some(r => r.to < at(id) && at(id) < at(r.from)) ? 'pending' : state
+      const sent = state === 'completed' && since(id).some(r => r.from === id)
+      if (state === 'completed') state = sent ? 'failed' : since(id).some(r => r.to < at(id) && at(id) < at(r.from)) ? 'pending' : state
       // running counts as a new round unless it reported since it last started: right after a report the list may still say running
       const n = (done[`${s.n}:${name}`] ?? 0) + (status === 'running' && !((reported[id] ?? 0) > (started[id] ?? 0)) ? 1 : 0)
-      return { id, color: COLOR[state], label: `${ICON[state]} ${name}`, round: n > 1 ? `#${n}` : '', tool: status === 'running' ? tools[id] ?? '' : '' }
+      return { id, name, sent, color: COLOR[state], label: `${ICON[state]} ${name}`, round: n > 1 ? `#${n}` : '', tool: status === 'running' ? tools[id] ?? '' : '' }
     })
+    // a row turning red as sent back, or back from red in the same squad, is logged once
+    const red = new Set(rows.filter(r => r.sent).map(r => `${s.n} ${r.name}`))
+    for (const r of rows) {
+      const k = `${s.n} ${r.name}`
+      if (red.has(k) !== sentBack.has(k)) log($, 'INFO', red.has(k) ? 'sendback' : 'resolved', `${who(s, r.id)} run ${s.n}`)
+    }
+    sentBack = red
     const w = Math.max(...rows.map(r => r.label.length))
     const rw = Math.max(...rows.map(r => r.round.length))
 
