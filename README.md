@@ -122,6 +122,9 @@ claude plugin validate .
 claude plugin test .
 ```
 
+Each version's changes are in [CHANGELOG.md](CHANGELOG.md); a PR adds its
+line under `## [Unreleased]`.
+
 ## License
 
 MIT
