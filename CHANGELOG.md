@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### 📚 Documentation
+
+- Technical documentation built with TypeDoc from the code's doc comments
+  into `docs/api/`; a CI job builds it on every PR and uploads it as an
+  artifact, so a broken doc comment fails the PR (#68)
+
 ## [0.7.0] - 2026-12-17
 
 ### 🚀 Features
