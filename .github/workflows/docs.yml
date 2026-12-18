@@ -1,0 +1,23 @@
+name: Docs
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npx --yes -p typescript@5.7.3 -p typedoc@0.27.9 typedoc --treatWarningsAsErrors
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docs
+          path: docs/api/

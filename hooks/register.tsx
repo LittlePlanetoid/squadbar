@@ -114,6 +114,7 @@ async function quiet($: EngineInterface, t: number) {
   if (!(await clear($, 'quiet'))) return arm($)
 }
 
+/** Shows, above the prompt, the squad of sub-agents the main session started: one row each, with its last tool, its rounds and how its last round ended. */
 export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
     if (PERSON.includes(e.origin.kind)) await clear($, 'person')
